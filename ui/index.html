@@ -76,6 +76,7 @@
             <button class="przycisk drugorzedny" id="otworz-folder"></button>
           </div>
         </div>
+        <div class="filtry" id="filtry" role="toolbar" aria-label="Filtruj według gry" hidden></div>
         <div id="siatka"></div>
         <div class="pasek-zaznaczenia" id="pasek-zaznaczenia" role="toolbar" aria-label="Zaznaczone klipy" hidden>
           <span id="ile-zaznaczonych"></span>
@@ -507,51 +508,15 @@
           <div class="uchwyt" id="uchwyt-koniec" role="slider" tabindex="0" aria-label="Koniec klipu (strzałki przesuwają)"></div>
         </div>
         <span class="czas zakres-tekst" id="zakres-tekst"></span>
+        <!-- Przycinanie: obok czasu, nad osią (układ B, 1.5.6) -->
+        <div class="przycinanie" role="group" aria-label="Przycinanie">
+          <button type="button" class="segment" id="ustaw-start" title="Początek zaznaczenia w miejscu odtwarzania">Początek tutaj</button>
+          <button type="button" class="segment" id="ustaw-koniec" title="Koniec zaznaczenia w miejscu odtwarzania">Koniec tutaj</button>
+          <button type="button" class="segment" id="resetuj">Cały klip</button>
+        </div>
       </div>
       <!-- Ścieżki dźwięku pod osią czasu: wykres głośności i linia głośności do przeciągania -->
       <div class="sciezki-dzwieku" id="sciezki-dzwieku" hidden></div>
-      <div class="eksport">
-        <div class="eksport-opcje" id="eksport-opcje">
-          <div class="grupa">
-            <span class="etykieta">Przycinanie</span>
-            <button type="button" class="segment" id="ustaw-start">Początek tutaj</button>
-            <button type="button" class="segment" id="ustaw-koniec">Koniec tutaj</button>
-            <button type="button" class="segment" id="resetuj">Cały klip</button>
-          </div>
-          <div class="grupa">
-            <span class="etykieta">Format</span>
-            <div class="segmenty" id="formaty" role="radiogroup" aria-label="Format zapisu">
-              <button type="button" class="segment wybrany" data-format="mp4">MP4</button>
-              <button type="button" class="segment" data-format="gif" title="Zapętlony, bez dźwięku, do 15 s">GIF</button>
-              <button type="button" class="segment" data-format="webp" title="Zapętlony, bez dźwięku, do 15 s — mniejszy niż GIF">WebP</button>
-            </div>
-            <span class="pomoc" id="format-uwaga"></span>
-          </div>
-          <div class="grupa" id="kadr-grupa" hidden>
-            <span class="etykieta">Kadr</span>
-            <div class="segmenty" id="proporcje" role="radiogroup" aria-label="Proporcje kadru">
-              <button type="button" class="segment wybrany" data-proporcje="0">Dowolny</button>
-              <button type="button" class="segment" data-proporcje="1.7777778">16:9</button>
-              <button type="button" class="segment" data-proporcje="0.5625">9:16</button>
-              <button type="button" class="segment" data-proporcje="1">1:1</button>
-            </div>
-            <button type="button" class="segment" id="kadr-usun">Bez kadru</button>
-          </div>
-          <div class="grupa">
-            <span class="etykieta">Rozmiar pliku</span>
-            <div class="segmenty" id="rozmiary"></div>
-          </div>
-          <div class="grupa" id="opcje-zapisu">
-            <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
-            <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
-          </div>
-        </div>
-        <div class="eksport-akcja">
-          <div class="postep" id="postep" hidden><div id="postep-pasek"></div></div>
-          <span class="pomoc" id="eksport-info" role="status"></span>
-          <button class="przycisk glowny" id="eksportuj">Zapisz</button>
-        </div>
-      </div>
       <div class="wynik" id="wynik" hidden>
         <div class="przeciagany wynik-plik" id="wynik-przeciagnij" title="Przeciągnij do Discorda, Eksploratora lub przeglądarki">
           <span id="wynik-ikona"></span>
@@ -563,6 +528,57 @@
         <button class="przycisk drugorzedny" id="wynik-otworz">Otwórz</button>
         <button class="przycisk drugorzedny" id="wynik-kopiuj" title="Potem Ctrl+V w Discordzie">Kopiuj</button>
         <button class="przycisk drugorzedny" id="wynik-folder">Pokaż w folderze</button>
+      </div>
+      <!-- Pasek zapisu przyklejony do dołu okienka: „Zapisz” widać zawsze, bez przewijania (układ B, 1.5.6).
+           Format, rozmiar, kadr i opcje rozwijają się w górę z przycisków paska. -->
+      <div class="eksport">
+        <div class="eksport-opcje" id="eksport-opcje">
+          <div class="rozwijane">
+            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-format" aria-haspopup="true" aria-expanded="false" aria-controls="menu-format"></button>
+            <div class="menu-zapisu" id="menu-format" hidden>
+              <span class="etykieta">Format</span>
+              <div class="segmenty" id="formaty" role="radiogroup" aria-label="Format zapisu">
+                <button type="button" class="segment wybrany" data-format="mp4">MP4</button>
+                <button type="button" class="segment" data-format="gif" title="Zapętlony, bez dźwięku, do 15 s">GIF</button>
+                <button type="button" class="segment" data-format="webp" title="Zapętlony, bez dźwięku, do 15 s — mniejszy niż GIF">WebP</button>
+              </div>
+              <span class="pomoc" id="format-uwaga"></span>
+            </div>
+          </div>
+          <div class="rozwijane">
+            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-rozmiar" aria-haspopup="true" aria-expanded="false" aria-controls="menu-rozmiar"></button>
+            <div class="menu-zapisu" id="menu-rozmiar" hidden>
+              <span class="etykieta">Rozmiar pliku</span>
+              <div class="segmenty" id="rozmiary"></div>
+            </div>
+          </div>
+          <div class="rozwijane">
+            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-kadr" aria-haspopup="true" aria-expanded="false" aria-controls="menu-kadr"></button>
+            <div class="menu-zapisu" id="menu-kadr" hidden>
+              <span class="etykieta">Kadr</span>
+              <div class="segmenty" id="proporcje" role="radiogroup" aria-label="Proporcje kadru">
+                <button type="button" class="segment wybrany" data-proporcje="0">Dowolny</button>
+                <button type="button" class="segment" data-proporcje="1.7777778">16:9</button>
+                <button type="button" class="segment" data-proporcje="0.5625">9:16</button>
+                <button type="button" class="segment" data-proporcje="1">1:1</button>
+              </div>
+              <button type="button" class="segment" id="kadr-usun">Bez kadru</button>
+            </div>
+          </div>
+          <div class="rozwijane" id="opcje-rozwijane">
+            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-opcje" aria-haspopup="true" aria-expanded="false" aria-controls="menu-opcje"></button>
+            <div class="menu-zapisu" id="menu-opcje" hidden>
+              <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
+              <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
+            </div>
+          </div>
+          <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Przywraca cały klip, głośność 100%, bez kadru, MP4 bez zmiany rozmiaru"></button>
+        </div>
+        <div class="eksport-akcja">
+          <div class="postep" id="postep" hidden><div id="postep-pasek"></div></div>
+          <span class="pomoc" id="eksport-info" role="status"></span>
+          <button class="przycisk glowny" id="eksportuj">Zapisz</button>
+        </div>
       </div>
     </div>
   </div>

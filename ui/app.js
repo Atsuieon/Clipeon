@@ -504,11 +504,10 @@ function pompujMiniatury() {
           d.textContent = formatCzas(m.dlugosc);
           d.hidden = false;
         }
-        // Gra zapisana w metadanych klipu — pokazujemy ją zamiast samej nazwy pliku
-        if (m.gra) {
+        // Gra zapisana w metadanych klipu (lista zna ją tylko, gdy miniatura już była)
+        if (m.gra && m.gra !== klip.gra) {
           klip.gra = m.gra;
-          karta.querySelector(".pomoc").textContent = `${formatMB(klip.rozmiar)} · ${m.gra}`;
-          karta.querySelector(".pomoc").title = klip.nazwa;
+          poznanoGre(karta, klip);
         }
       })
       .catch(() => {})
@@ -561,13 +560,14 @@ async function wczytajKlipy() {
     }
     const karta = document.createElement("button");
     karta.className = "karta klip";
+    // Wariant B (1.5.6): kadr na całym kafelku, na dole napis z ikoną gry, data i rozmiar
     karta.innerHTML = `
-      <div class="obraz"><img alt=""><span class="dlugosc" hidden></span><span class="graj">${ikona("graj")}</span>
+      <div class="obraz"><img alt=""><span class="graj">${ikona("graj")}</span>
         <span class="zaznacz" role="checkbox" aria-checked="false" aria-label="Zaznacz" tabindex="-1">${ikona("ptaszek")}</span>
-        ${klip.pulpit ? '<span class="znaczek" title="Nagrane w trybie pulpitu">Pulpit</span>' : ""}</div>
-      <div class="opis"><h3></h3><p class="pomoc"></p></div>`;
-    karta.querySelector("h3").textContent = formatData(klip.czas_ms);
-    karta.querySelector(".pomoc").textContent = `${formatMB(klip.rozmiar)} · ${klip.nazwa}`;
+        <span class="rog"><span class="znaczek-zmian" hidden></span><span class="dlugosc" hidden></span></span></div>
+      <div class="opis"><h3><span class="ikona-gry" hidden></span><span class="nazwa-klipu"></span></h3><p class="pomoc"></p></div>`;
+    karta.title = klip.nazwa;
+    opiszKafelek(karta, klip);
     karta.dataset.sciezka = klip.sciezka;
     karta.addEventListener("click", (e) => {
       if (poPrzeciaganiu) return;
@@ -586,7 +586,121 @@ async function wczytajKlipy() {
     siatka.append(karta);
     pobierzMiniature(klip, karta);
   }
+  odswiezFiltry();
+  odswiezZnaczkiZmian();
   odswiezZaznaczenie();
+}
+
+// ---------- Kafelki klipów: nazwa gry, ikona i filtry gier ----------
+
+/** Grupa klipu w filtrach nad listą: gra z metadanych, „Pulpit” albo „Inne” (klip bez nazwy gry). */
+const grupaKlipu = (klip) => (klip.pulpit ? "Pulpit" : klip.gra || "Inne");
+
+/** Napis na kafelku: gra albo program z metadanych („Pulpit · Google Chrome” w trybie pulpitu). */
+function opiszKafelek(karta, klip) {
+  const nazwa = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "Pulpit") : klip.gra;
+  // Klip bez nazwy gry (sprzed 1.5.6 albo z samego pulpitu) — w tytule zostaje data, jak dawniej
+  karta.querySelector(".nazwa-klipu").textContent = nazwa || formatData(klip.czas_ms);
+  karta.querySelector(".pomoc").textContent = nazwa
+    ? `${formatData(klip.czas_ms)} · ${formatMB(klip.rozmiar)}`
+    : formatMB(klip.rozmiar);
+  karta.dataset.grupa = grupaKlipu(klip);
+  const znak = karta.querySelector(".ikona-gry");
+  znak.hidden = !klip.gra;
+  if (klip.gra) ikonaGry(klip.gra, znak);
+}
+
+// Ikony gier z pliku .exe (Clipeon zapisuje je przy nagrywaniu); jedna prośba na nazwę
+const ikonyGier = new Map();
+
+function ikonaGry(nazwa, znak) {
+  // Zanim przyjdzie ikona (albo gdy jej nie ma): pierwsza litera na kolorze wyliczonym z nazwy
+  let h = 0;
+  for (const z of nazwa) h = (h * 31 + z.codePointAt(0)) % 360;
+  znak.style.setProperty("--odcien", h);
+  znak.dataset.litera = [...nazwa.trim()][0]?.toUpperCase() || "?";
+  if (!ikonyGier.has(nazwa)) ikonyGier.set(nazwa, invoke("ikona_programu", { nazwa }).catch(() => null));
+  ikonyGier.get(nazwa).then((url) => {
+    if (!url) return znak.classList.remove("z-obrazkiem");
+    let img = znak.querySelector("img");
+    if (!img) {
+      img = document.createElement("img");
+      img.alt = "";
+      znak.append(img);
+    }
+    img.src = url;
+    znak.classList.add("z-obrazkiem");
+  });
+}
+
+let filtrGry = "";
+
+/** Przyciski filtrów nad listą (Wszystkie / gry / Pulpit / Inne) i ukrycie klipów spoza wybranej grupy. */
+function odswiezFiltry() {
+  const karty = [...document.querySelectorAll("#siatka .karta.klip")];
+  const ile = new Map();
+  for (const k of karty) ile.set(k.dataset.grupa, (ile.get(k.dataset.grupa) || 0) + 1);
+  // Najpierw gry od najczęstszej, na końcu Pulpit i Inne
+  const koniec = (g) => (g === "Pulpit" ? 1 : g === "Inne" ? 2 : 0);
+  const grupy = [...ile.keys()].sort((a, b) => koniec(a) - koniec(b) || ile.get(b) - ile.get(a) || a.localeCompare(b));
+  if (!ile.has(filtrGry)) filtrGry = "";
+  const pasek = $("filtry");
+  // Filtry mają sens dopiero, gdy jest z czego wybierać
+  pasek.hidden = grupy.length < 2;
+  pasek.replaceChildren(
+    ...[["", karty.length], ...grupy.map((g) => [g, ile.get(g)])].map(([g, n]) => {
+      const b = document.createElement("button");
+      b.className = "filtr";
+      b.dataset.grupa = g;
+      b.setAttribute("aria-pressed", String(g === filtrGry));
+      const nazwa = document.createElement("span");
+      nazwa.textContent = g || "Wszystkie";
+      const licznik = document.createElement("span");
+      licznik.className = "licznik";
+      licznik.textContent = n;
+      b.append(nazwa, licznik);
+      return b;
+    }),
+  );
+  if (pasek.hidden) filtrGry = "";
+  pokazGrupe();
+}
+
+/** Ukrywa kafelki spoza wybranej gry (i sekcje dat, w których nic nie zostało). */
+function pokazGrupe() {
+  for (const k of document.querySelectorAll("#siatka .karta.klip")) k.hidden = !!filtrGry && k.dataset.grupa !== filtrGry;
+  for (const siatka of document.querySelectorAll("#siatka .siatka")) {
+    const pusta = !siatka.querySelector(".karta.klip:not([hidden])");
+    siatka.hidden = pusta;
+    siatka.previousElementSibling.hidden = pusta;
+  }
+  for (const b of $("filtry").children) b.setAttribute("aria-pressed", String(b.dataset.grupa === filtrGry));
+  // Podsumowanie pod tytułem liczy to, co widać
+  const widoczne = kolejnosc.filter((k) => !filtrGry || grupaKlipu(k) === filtrGry);
+  if (widoczne.length) {
+    $("podsumowanie").textContent = `${widoczne.length} ${odmiana(widoczne.length)} · ${formatMB(widoczne.reduce((a, k) => a + k.rozmiar, 0))}`;
+  }
+  // Zaznaczenie i Shift+klik działają tylko na widocznych klipach
+  for (const s of [...zaznaczone]) {
+    const k = kolejnosc.find((x) => x.sciezka === s);
+    if (k && filtrGry && grupaKlipu(k) !== filtrGry) zaznaczone.delete(s);
+  }
+  odswiezZaznaczenie();
+}
+
+$("filtry").addEventListener("click", (e) => {
+  const b = e.target.closest(".filtr");
+  if (!b) return;
+  filtrGry = b.dataset.grupa;
+  pokazGrupe();
+});
+
+/** Nazwa gry poznana dopiero z miniatury (nowy klip): napis na kafelku i liczniki filtrów od nowa. */
+let filtryZaChwile = 0;
+function poznanoGre(karta, klip) {
+  opiszKafelek(karta, klip);
+  clearTimeout(filtryZaChwile);
+  filtryZaChwile = setTimeout(odswiezFiltry, 150);
 }
 
 // ---------- Zaznaczanie wielu klipów ----------
@@ -605,7 +719,9 @@ function zaznaczZakres(od, doKlipu) {
   const a = kolejnosc.findIndex((k) => k.sciezka === od.sciezka);
   const b = kolejnosc.findIndex((k) => k.sciezka === doKlipu.sciezka);
   if (a < 0 || b < 0) return przelaczZaznaczenie(doKlipu);
-  for (const k of kolejnosc.slice(Math.min(a, b), Math.max(a, b) + 1)) zaznaczone.add(k.sciezka);
+  for (const k of kolejnosc.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+    if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
+  }
   odswiezZaznaczenie();
 }
 
@@ -636,7 +752,7 @@ function odswiezZaznaczenie() {
 }
 
 $("zaznacz-wszystko").addEventListener("click", () => {
-  for (const k of kolejnosc) zaznaczone.add(k.sciezka);
+  for (const k of kolejnosc) if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
   odswiezZaznaczenie();
 });
 $("odznacz").addEventListener("click", wyczyscZaznaczenie);
@@ -650,6 +766,7 @@ $("usun-zaznaczone").addEventListener("click", async () => {
     try {
       await invoke("usun_klip", { sciezka });
       zaznaczone.delete(sciezka);
+      zapomnijEdycje(sciezka);
     } catch {
       bledy++;
     }
@@ -759,10 +876,23 @@ let proporcjeKadru = 0; // 0 = dowolne, inaczej szerokość / wysokość
 const dzwiek = { ctx: null, sciezki: [], klip: null };
 
 const ROZMIARY = [null, 10, 20, 50, 100];
+// Zapamiętane zmiany każdego klipu (patrz „zapamiętane zmiany każdego klipu”)
+const PAMIEC_EDYCJI = "clipeon.edycje";
+const EDYCJE_MAX = 300; // najstarsze ponad tę liczbę są zapominane
+let edytowany = null; // ścieżka klipu, którego zmiany zapamiętujemy (null = nic)
+let doPrzywrocenia = {};
+let zapamietaneZakres = null; // { start, koniec } z pamięci — używa go wczytanie długości klipu
+let przywrocono = false;
+let zapisEdycji = null;
+
 
 function odtworz(klip) {
+  zapamietajEdycje(); // zmiany poprzednio otwartego klipu
+  zamknijMenuZapisu();
   odtwarzany = klip;
-  $("odtw-tytul").textContent = formatData(klip.czas_ms);
+  // Tytuł edytora jak napis na kafelku: gra (albo „Pulpit · program”), a bez niej data
+  const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
+  $("odtw-tytul").textContent = nazwaGry ? `${nazwaGry} · ${formatData(klip.czas_ms)}` : formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
   $("wynik").hidden = true;
   $("postep").hidden = true;
@@ -776,12 +906,14 @@ function odtworz(klip) {
   infoKlipu = INFO_DOMYSLNE;
   ulozZnaczniki();
   ostatniEksport = null;
+  wczytajEdycje(klip);
   zatrzymajDzwiekNaZywo();
   przygotujGlosnosc(klip);
   const v = $("wideo");
   // Znacznik w adresie omija pamięć podręczną WebView — po „Zastąp oryginał” plik ma tę samą nazwę,
   // ale inną treść, a stary, zapamiętany rozmiar zostawiał pusty podgląd
   v.src = `${convertFileSrc(klip.sciezka)}?v=${Date.now()}`;
+  przywrocEdycje();
   $("odtwarzacz").hidden = false;
   window.Tlo?.odswiez(); // tło stoi, gdy zasłania je edytor
   window.Napis?.odswiez();
@@ -792,6 +924,10 @@ function odtworz(klip) {
 function zamknijOdtwarzacz() {
   if (eksportTrwa) return dymek("Poczekaj, aż skończy się zapisywanie");
   if (wPelnym()) document.exitFullscreen().catch(() => {});
+  zapamietajEdycje();
+  edytowany = null;
+  zamknijMenuZapisu();
+  odswiezZnaczkiZmian();
   const v = $("wideo");
   v.pause();
   v.removeAttribute("src");
@@ -817,7 +953,9 @@ $("wideo").addEventListener("loadeddata", () => {
 
 $("wideo").addEventListener("loadedmetadata", () => {
   dlugosc = $("wideo").duration || 0;
-  zakres = { start: 0, koniec: dlugosc };
+  zakres = zakresStartowy();
+  if (zakres.start > 0) $("wideo").currentTime = zakres.start;
+  przywrocEdycje();
   odswiezEdytor();
   ulozKadr();
   ulozZnaczniki();
@@ -922,8 +1060,9 @@ function odswiezEdytor() {
   webp.disabled = !infoKlipu.webp;
   if (!infoKlipu.webp) webp.title = "Ten ffmpeg nie umie zapisać WebP";
   $("format-uwaga").textContent = animacja() ? `Zapętlony, bez dźwięku, najwyżej ${ANIMACJA_MAX} s` : "";
-  $("kadr-grupa").hidden = !kadrowanie && !kadr;
   $("kadruj").setAttribute("aria-pressed", kadrowanie);
+  for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
+  $("kadr-usun").disabled = !kadr;
 
   // Rozmiary większe od (przyciętego) oryginału nie mają sensu; GIF / WebP: bez limitu albo do 10 MB
   const szacunek = animacja() ? Infinity : odtwarzany ? odtwarzany.rozmiar * (dlugosc ? dl / dlugosc : 1) : 0;
@@ -941,6 +1080,7 @@ function odswiezEdytor() {
     }
     b.addEventListener("click", () => {
       rozmiarDocelowy = mb;
+      zamknijMenuZapisu();
       odswiezEdytor();
     });
     kontener.append(b);
@@ -948,6 +1088,7 @@ function odswiezEdytor() {
 
   // Zmieniona wersja MP4 zastępuje oryginał, chyba że zaznaczono „Zachowaj oryginał”
   $("zachowaj-wiersz").hidden = !zmiany() || animacja();
+  odswiezPasekEdytora();
 
   const b = $("eksportuj");
   const zaDlugi = animacja() && dl > ANIMACJA_MAX + 0.05;
@@ -963,7 +1104,7 @@ function odswiezEdytor() {
     $("eksport-info").textContent = zaDlugi
       ? `${formatZapisu.toUpperCase()} może mieć najwyżej ${ANIMACJA_MAX} s — przytnij zaznaczenie`
       : b.disabled
-        ? "Przytnij klip, wykadruj, wybierz rozmiar albo zmień dźwięk, żeby zapisać nową wersję."
+        ? "Zmień coś w klipie, żeby zapisać nową wersję."
         : !animacja() && !$("zachowaj").checked
           ? "Nowa wersja zastąpi oryginał (oryginał trafi do Kosza)."
           : "";
@@ -973,6 +1114,7 @@ function odswiezEdytor() {
   odswiezZakresSciezek();
   ustawGlosnoscNaZywo();
   odswiezGlowice();
+  zapamietajEdycjeZaChwile();
 }
 
 // Uchwyty i klikanie w oś
@@ -1024,6 +1166,7 @@ $("os").addEventListener("pointerdown", (e) => {
 
 $("ustaw-start").addEventListener("click", () => przesun("start", $("wideo").currentTime));
 $("ustaw-koniec").addEventListener("click", () => przesun("koniec", $("wideo").currentTime));
+$("zachowaj").addEventListener("change", () => odswiezEdytor());
 $("resetuj").addEventListener("click", () => {
   zakres = { start: 0, koniec: dlugosc };
   odswiezEdytor();
@@ -1083,7 +1226,7 @@ async function przygotujGlosnosc(klip) {
   // Gdy podgląd nie zna długości (kodek nieobsługiwany przez WebView), bierzemy ją z pliku
   if (!dlugosc && info.dlugosc) {
     dlugosc = info.dlugosc;
-    zakres = { start: 0, koniec: dlugosc };
+    zakres = zakresStartowy();
   }
   const opisy = opisySciezek(info);
   const moje = opisy.map(({ nazwa, ikona: ikonaNazwa }) => {
@@ -1105,6 +1248,7 @@ async function przygotujGlosnosc(klip) {
     return s;
   });
   sciezkiGlosu = moje;
+  przywrocEdycje();
   odswiezEdytor();
   ulozSciezki();
   odswiezSciezki();
@@ -1275,6 +1419,256 @@ function biezaceZlecenie() {
   };
 }
 
+// ---------- Edytor: pasek zapisu (układ B, 1.5.6) ----------
+// Pasek przyklejony do dołu okienka: Format / Rozmiar / Kadr / Opcje rozwijają się w górę, obok
+// „Cofnij zmiany” i „Zapisz”. Same wybory (#formaty, #rozmiary, #proporcje, przełączniki) są te same co
+// wcześniej, tylko siedzą w rozwijanych menu — przyciski paska pokazują, co jest wybrane.
+
+const NAZWY_PROPORCJI = { 0: "Dowolny", 1.7777778: "16:9", 0.5625: "9:16", 1: "1:1" };
+
+function napisWybieracza(nazwa, wartosc) {
+  const n = document.createElement("span");
+  n.className = "wybieracz-nazwa";
+  n.textContent = nazwa;
+  const w = document.createElement("span");
+  w.className = "wybieracz-wartosc";
+  w.textContent = wartosc;
+  return [n, w];
+}
+
+function ustawWybieracz(id, nazwa, wartosc) {
+  const b = $(id);
+  // Bez przebudowy, gdy nic się nie zmieniło (odswiezEdytor biegnie przy każdym ruchu uchwytu)
+  if (b.dataset.napis === `${nazwa}|${wartosc}`) return;
+  b.dataset.napis = `${nazwa}|${wartosc}`;
+  b.replaceChildren(...napisWybieracza(nazwa, wartosc));
+  b.insertAdjacentHTML("beforeend", ikona("strzalka"));
+}
+
+function odswiezPasekEdytora() {
+  ustawWybieracz("wybierz-format", "Format", formatZapisu.toUpperCase());
+  ustawWybieracz("wybierz-rozmiar", "Rozmiar", rozmiarDocelowy === null ? (animacja() ? "Bez limitu" : "Bez zmian") : `${rozmiarDocelowy} MB`);
+  ustawWybieracz("wybierz-kadr", "Kadr", kadr ? NAZWY_PROPORCJI[proporcjeKadru] || "Dowolny" : "Brak");
+  ustawWybieracz("wybierz-opcje", "Opcje", "");
+  // GIF / WebP nie mają dźwięku ani „Dokładnego cięcia” — gdy w menu nic nie zostaje, nie ma też przycisku
+  const dokladnie = !$("dokladnie-wiersz").hidden && !animacja();
+  $("opcje-rozwijane").hidden = !dokladnie && $("zachowaj-wiersz").hidden;
+  if ($("opcje-rozwijane").hidden && !$("menu-opcje").hidden) zamknijMenuZapisu();
+  for (const id of ["wybierz-format", "wybierz-rozmiar", "wybierz-kadr", "wybierz-opcje"]) $(id).disabled = eksportTrwa;
+  $("cofnij-edycje").disabled = eksportTrwa || (!zmiany() && !$("zachowaj").checked);
+}
+
+const menuZapisuOtwarte = () => [...document.querySelectorAll(".menu-zapisu")].some((m) => !m.hidden);
+
+function zamknijMenuZapisu() {
+  for (const m of document.querySelectorAll(".menu-zapisu")) m.hidden = true;
+  for (const b of document.querySelectorAll(".wybieracz")) b.setAttribute("aria-expanded", "false");
+}
+
+for (const b of document.querySelectorAll(".wybieracz")) {
+  b.addEventListener("click", () => {
+    const menu = document.getElementById(b.getAttribute("aria-controls"));
+    const otworz = menu.hidden;
+    zamknijMenuZapisu();
+    if (!otworz || eksportTrwa) return;
+    menu.hidden = false;
+    b.setAttribute("aria-expanded", "true");
+  });
+}
+// Kliknięcie gdziekolwiek poza menu je zamyka (Esc też — patrz obsługa klawiszy)
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".rozwijane")) zamknijMenuZapisu();
+});
+
+// Napis obok „Zapisz” ma najwyżej dwie linie — cały tekst (np. dłuższy błąd) jest w podpowiedzi po najechaniu
+new MutationObserver(() => {
+  const el = $("eksport-info");
+  if (el.title !== el.textContent) el.title = el.textContent;
+}).observe($("eksport-info"), { childList: true, characterData: true, subtree: true });
+
+$("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij zmiany");
+$("cofnij-edycje").addEventListener("click", () => {
+  if (eksportTrwa) return;
+  zamknijMenuZapisu();
+  zakres = { start: 0, koniec: dlugosc };
+  for (const s of sciezkiGlosu) {
+    s.glosnosc = 1;
+    s.przed = 1;
+  }
+  kadr = null;
+  kadrowanie = false;
+  formatZapisu = "mp4";
+  rozmiarDocelowy = null;
+  $("zachowaj").checked = false;
+  odswiezSciezki();
+  ulozKadr();
+  odswiezEdytor();
+});
+
+// ---------- Edytor: zapamiętane zmiany każdego klipu ----------
+// Po wyjściu z edytora zmiany klipu (zaznaczenie, głośność ścieżek, kadr z proporcjami, format, rozmiar,
+// „Zachowaj oryginał”) zostają zapamiętane i wracają, gdy otworzysz ten sam klip jeszcze raz.
+// Pamięć okna (localStorage), klucz = ścieżka pliku. Rozmiar pliku pilnuje, że to dalej ten sam plik:
+// po „Zastąp oryginał” albo podmianie pliku stare zmiany do niego nie pasują (i są zapominane).
+// Część zmian da się przywrócić dopiero, gdy klip się wczyta (długość, ścieżki, wymiary obrazu) —
+// do tego czasu czekają w „doPrzywrocenia”, a zapis bierze je stamtąd, a nie z pustego edytora.
+
+function czytajPamiecEdycji() {
+  try {
+    const e = JSON.parse(localStorage.getItem(PAMIEC_EDYCJI));
+    return e && typeof e === "object" ? e : {};
+  } catch {
+    return {};
+  }
+}
+
+function piszPamiecEdycji(e) {
+  const klucze = Object.keys(e);
+  if (klucze.length > EDYCJE_MAX) {
+    klucze.sort((a, b) => (e[a].czas || 0) - (e[b].czas || 0));
+    for (const k of klucze.slice(0, klucze.length - EDYCJE_MAX)) delete e[k];
+  }
+  try {
+    localStorage.setItem(PAMIEC_EDYCJI, JSON.stringify(e));
+  } catch {}
+}
+
+function wczytajEdycje(klip) {
+  edytowany = klip.sciezka;
+  przywrocono = false;
+  const zapis = czytajPamiecEdycji()[klip.sciezka];
+  const pasuje = zapis && zapis.plik === klip.rozmiar;
+  if (zapis && !pasuje) zapomnijEdycje(klip.sciezka, false);
+  const { plik, czas, zakres: z, ...reszta } = pasuje ? zapis : {};
+  doPrzywrocenia = reszta;
+  zapamietaneZakres = Array.isArray(z) && z.length === 2 ? { start: Number(z[0]) || 0, koniec: Number(z[1]) || 0 } : null;
+  if (pasuje) przywrocono = true;
+}
+
+// Zaznaczenie po wczytaniu długości klipu: zapamiętane (w granicach klipu) albo cały klip
+function zakresStartowy() {
+  const z = zapamietaneZakres;
+  if (!z || !dlugosc) return { start: 0, koniec: dlugosc };
+  const start = Math.min(Math.max(z.start, 0), Math.max(dlugosc - 0.5, 0));
+  const koniec = Math.min(Math.max(z.koniec, start + 0.5), dlugosc);
+  return { start, koniec };
+}
+
+// Przywraca to, co już się da (wołane po każdym etapie wczytywania klipu)
+function przywrocEdycje() {
+  const p = doPrzywrocenia;
+  if (!odtwarzany) return;
+  if ("zachowaj" in p) {
+    $("zachowaj").checked = !!p.zachowaj;
+    delete p.zachowaj;
+  }
+  // Format i rozmiar dopiero z opisem pliku (WebP zależy od ffmpeg)
+  if (("format" in p || "mb" in p) && infoKlipu !== INFO_DOMYSLNE) {
+    if (["gif", "webp"].includes(p.format) && (p.format === "gif" || infoKlipu.webp)) formatZapisu = p.format;
+    const mozliwe = formatZapisu === "mp4" ? ROZMIARY : [null, 10];
+    if (mozliwe.includes(p.mb)) rozmiarDocelowy = p.mb;
+    delete p.format;
+    delete p.mb;
+  }
+  if ("glosnosci" in p && infoKlipu !== INFO_DOMYSLNE) {
+    const g = Array.isArray(p.glosnosci) ? p.glosnosci : [];
+    if (g.length === sciezkiGlosu.length) {
+      sciezkiGlosu.forEach((s, i) => {
+        s.glosnosc = Math.min(Math.max(Number(g[i]) || 0, 0), 2);
+        if (s.glosnosc > 0) s.przed = s.glosnosc;
+      });
+      odswiezSciezki();
+    }
+    delete p.glosnosci;
+  }
+  if ("kadr" in p && wymiaryKlipu()[0]) {
+    const k = p.kadr;
+    if (k && [k.x, k.y, k.szer, k.wys].every(Number.isFinite)) {
+      proporcjeKadru = Number(k.proporcje) || 0;
+      for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
+      kadr = poprawKadr({ x: k.x, y: k.y, szer: k.szer, wys: k.wys });
+      kadrowanie = false;
+      ulozKadr();
+    }
+    delete p.kadr;
+  }
+  if (przywrocono && !Object.keys(p).length && dlugosc) {
+    przywrocono = false;
+    dymek("Przywrócono zmiany z ostatniej edycji tego klipu");
+  }
+}
+
+// Zmiany otwartego klipu; null = nic nie zmieniono
+function biezaceEdycje() {
+  const e = {
+    zakres: dlugosc ? (przyciete() ? [zakres.start, zakres.koniec] : null) : zapamietaneZakres && [zapamietaneZakres.start, zapamietaneZakres.koniec],
+    glosnosci: glosnosciZmienione() ? glosnosci() : null,
+    kadr: kadr && { x: kadr.x, y: kadr.y, szer: kadr.szer, wys: kadr.wys, proporcje: proporcjeKadru },
+    format: animacja() ? formatZapisu : null,
+    mb: rozmiarDocelowy,
+    zachowaj: $("zachowaj").checked || null,
+    // To, co jeszcze czeka na wczytanie klipu, zostaje takie, jak było zapamiętane
+    ...doPrzywrocenia,
+  };
+  for (const k of Object.keys(e)) if (e[k] === null || e[k] === undefined) delete e[k];
+  return Object.keys(e).length ? e : null;
+}
+
+function zapamietajEdycje() {
+  clearTimeout(zapisEdycji);
+  zapisEdycji = null;
+  if (!odtwarzany || edytowany !== odtwarzany.sciezka) return;
+  const e = czytajPamiecEdycji();
+  const zmiany = biezaceEdycje();
+  if (zmiany) e[edytowany] = { ...zmiany, plik: odtwarzany.rozmiar, czas: Date.now() };
+  else if (!(edytowany in e)) return;
+  else delete e[edytowany];
+  piszPamiecEdycji(e);
+}
+
+// Przy przeciąganiu uchwytów i linii głośności zapis idzie raz, po chwili spokoju
+function zapamietajEdycjeZaChwile() {
+  if (!edytowany) return;
+  clearTimeout(zapisEdycji);
+  zapisEdycji = setTimeout(zapamietajEdycje, 400);
+}
+
+// Znaczek „Niezapisane zmiany” na kafelkach biblioteki: klip ma zapamiętane zmiany z edytora
+// (z długością zaznaczenia, gdy klip jest przycięty)
+function odswiezZnaczkiZmian() {
+  const pamiec = czytajPamiecEdycji();
+  const rozmiary = new Map(kolejnosc.map((k) => [k.sciezka, k.rozmiar]));
+  for (const karta of document.querySelectorAll("#siatka .karta.klip")) {
+    const zn = karta.querySelector(".znaczek-zmian");
+    if (!zn) continue;
+    const zapis = pamiec[karta.dataset.sciezka];
+    const jest = !!zapis && zapis.plik === rozmiary.get(karta.dataset.sciezka);
+    zn.hidden = !jest;
+    if (!jest) continue;
+    const z = Array.isArray(zapis.zakres) ? zapis.zakres : null;
+    const dl = z ? Math.max(Math.round(z[1] - z[0]), 1) : 0;
+    zn.textContent = dl ? `Niezapisane zmiany · ${dl} s` : "Niezapisane zmiany";
+    zn.title = "Edytor pamięta Twoje zmiany tego klipu — otwórz go, żeby je zapisać albo cofnąć";
+  }
+}
+
+// Klip zastąpiony nową wersją albo usunięty: jego zmiany już nie pasują
+function zapomnijEdycje(sciezka, przestanZapisywac = true) {
+  if (przestanZapisywac && edytowany === sciezka) {
+    clearTimeout(zapisEdycji);
+    zapisEdycji = null;
+    edytowany = null;
+  }
+  const e = czytajPamiecEdycji();
+  if (!(sciezka in e)) return;
+  delete e[sciezka];
+  piszPamiecEdycji(e);
+}
+
+// Zamknięcie Clipeona z otwartym edytorem też zapamiętuje zmiany
+window.addEventListener("pagehide", zapamietajEdycje);
+window.addEventListener("beforeunload", zapamietajEdycje);
+
 // ---------- Edytor: przewijanie strzałkami i o klatkę ----------
 
 function przewin(sekundy) {
@@ -1352,6 +1746,7 @@ for (const b of $("formaty").children) {
       v.currentTime = zakres.start;
       dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
     }
+    zamknijMenuZapisu();
     odswiezEdytor();
   });
 }
@@ -1432,6 +1827,7 @@ function przelaczKadrowanie() {
 $("kadruj").innerHTML = ikona("kadr");
 $("kadruj").addEventListener("click", przelaczKadrowanie);
 $("kadr-usun").addEventListener("click", () => {
+  zamknijMenuZapisu();
   kadr = null;
   kadrowanie = false;
   ulozKadr();
@@ -1441,6 +1837,13 @@ for (const b of $("proporcje").children) {
   b.addEventListener("click", () => {
     proporcjeKadru = Number(b.dataset.proporcje);
     for (const x of $("proporcje").children) x.classList.toggle("wybrany", x === b);
+    zamknijMenuZapisu();
+    // Wybór proporcji w menu „Kadr” bez ramki = zacznij kadrować w tych proporcjach
+    if (!kadr) return przelaczKadrowanie();
+    if (!kadrowanie && !wPelnym()) {
+      kadrowanie = true;
+      $("wideo").pause();
+    }
     if (kadr) {
       // Nowe proporcje wokół środka obecnego kadru
       const sx = kadr.x + kadr.szer / 2, sy = kadr.y + kadr.wys / 2;
@@ -1634,6 +2037,7 @@ let ostatniEksport = null;
 // Zapisuje wersję według zlecenia (z paskiem postępu); zwraca nowy klip albo rzuca błąd
 async function eksportujTeraz(klip, zlecenie) {
   $("wideo").pause();
+  zamknijMenuZapisu();
   eksportTrwa = true;
   $("postep").hidden = false;
   $("postep-pasek").style.width = "0%";
@@ -1670,6 +2074,8 @@ $("eksportuj").addEventListener("click", async () => {
   try {
     const nowy = await eksportujTeraz(klip, zlecenie);
     if (zlecenie.zastap) {
+      // Zmiany są już w pliku — przy następnym otwarciu klip zaczyna od zera
+      zapomnijEdycje(klip.sciezka);
       odtworz(nowy);
       dymek("Zapisano. Oryginał jest w Koszu");
     } else ostatniEksport = { klucz: klip.sciezka + JSON.stringify(zlecenie), sciezka: nowy.sciezka };
@@ -1747,6 +2153,7 @@ async function usun(klip) {
   if (odtwarzany && odtwarzany.sciezka === klip.sciezka) zamknijOdtwarzacz();
   try {
     await invoke("usun_klip", { sciezka: klip.sciezka });
+    zapomnijEdycje(klip.sciezka);
     dymek("Klip przeniesiony do Kosza");
     wczytajKlipy();
   } catch (e) {
@@ -1813,6 +2220,10 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (nasluchSkrotu) return;
+  if (e.key === "Escape" && menuZapisuOtwarte()) {
+    zamknijMenuZapisu();
+    return;
+  }
   if (e.key === "Escape") {
     ukryjMenu();
     // Pełny ekran zamyka się sam (Esc należy do przeglądarki) — nakładkę zostawiamy otwartą

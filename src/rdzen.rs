@@ -200,6 +200,9 @@ struct Wnetrze {
     lekki: bool,
     /// Gra na wierzchu nagrywanego ekranu (do pokazania w oknie i w zasobniku)
     gra: Option<crate::gra::Gra>,
+    /// Dowolny program na wierzchu nagrywanego ekranu (też przeglądarka czy Discord) — jego nazwa trafia
+    /// do klipu, gdy na wierzchu nie ma gry (np. „Pulpit · Google Chrome” w bibliotece)
+    program: Option<crate::gra::Gra>,
     /// Program, którego dźwięk idzie do ścieżki „Gra”: wybrana gra albo ostatnia gra na wierzchu
     /// (zostaje, gdy przełączysz się np. na Discorda, dopóki działa)
     gra_dzwieku: String,
@@ -267,6 +270,7 @@ impl Rdzen {
             odrzucone: HashSet::new(),
             lekki: false,
             gra: None,
+            program: None,
             gra_dzwieku: String::new(),
             czeka_na_gre: false,
             seria_awarii: None,
@@ -900,7 +904,7 @@ impl Rdzen {
                     (wideo, audio, z.format_wideo, z.fps, z.pulpit)
                 })
             });
-            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), w.gra.as_ref().map(|g| g.nazwa.clone()))
+            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w))
         };
         let powiadom = self.powiadom.clone();
         let Some((wideo, audio, format_wideo, fps, pulpit)) = migawka else {
@@ -954,7 +958,7 @@ impl Rdzen {
             } else if w.sesja.is_none() {
                 Err(brak_sesji(&w, "nagrać film"))
             } else {
-                let gra = w.gra.as_ref().map(|g| g.nazwa.clone());
+                let gra = nazwa_do_klipu(&w);
                 Film::nowy(&w.cfg.folder_klipow, gra).and_then(|mut f| {
                     let s = w.sesja.as_ref().unwrap();
                     f.dodaj_segment(s.obraz(), &s.bufor_wideo, &s.bufory_audio)?;
@@ -1072,15 +1076,22 @@ impl Rdzen {
         if pauza {
             return;
         }
-        // Nazwa gry na wierzchu — tylko do pokazania w oknie i w zasobniku
-        let teraz = crate::gra::na_pierwszym_planie(&monitor);
+        // Program na wierzchu (do nazwy klipu) i gra spośród nich (do pokazania w oknie i w zasobniku)
+        let program = crate::gra::na_wierzchu(&monitor);
+        let teraz = program.clone().filter(|g| crate::gra::mozliwa_gra(&g.proces));
         let teraz_proces = teraz.as_ref().map(|g| g.proces.clone());
-        let zmiana_nazwy = {
+        let (zmiana_nazwy, nowy_program) = {
             let mut w = self.zamek();
             let zmiana = w.gra != teraz;
+            let nowy = w.program != program;
             w.gra = teraz;
-            zmiana
+            w.program = program.clone();
+            (zmiana, nowy)
         };
+        // Ikona programu do biblioteki klipów — zapisywana raz, przy pierwszym spotkaniu programu
+        if nowy_program && let Some(p) = program {
+            crate::klipy::zapamietaj_ikone(&p);
+        }
         self.pilnuj_dzwieku_gry(&wybrana, teraz_proces.as_deref());
 
         if wybrana.is_empty() {
@@ -1653,6 +1664,12 @@ impl Rdzen {
             _ => t,
         }
     }
+}
+
+/// Nazwa do metadanych klipu: gra na wierzchu, a bez gry — program na wierzchu (np. przeglądarka
+/// w trybie pulpitu). None, gdy na wierzchu jest sam pulpit.
+fn nazwa_do_klipu(w: &Wnetrze) -> Option<String> {
+    w.gra.as_ref().or(w.program.as_ref()).map(|g| g.nazwa.clone())
 }
 
 /// Dlaczego nie da się teraz zapisać klipu / nagrać filmu (nie ma sesji nagrywania).

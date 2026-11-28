@@ -632,6 +632,7 @@ fn dokoncz(mut cmd: std::process::Command, gra: Option<&str>, wyjscie: &Path, sz
     if let Some(g) = gra {
         cmd.args(["-metadata", &format!("title={g}")]);
     }
+    cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
     if szybki_start {
         cmd.args(["-movflags", "+faststart"]);
     }

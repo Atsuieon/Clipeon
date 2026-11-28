@@ -15,6 +15,9 @@ pub struct Klip {
     pub pulpit: bool,
     /// Długie nagranie (nazwa zaczyna się od „Clipeon_Film_”) — biblioteka pokazuje je w zakładce Filmy
     pub film: bool,
+    /// Gra albo program z metadanych klipu, jeśli biblioteka już ją zna (z pamięci miniatur);
+    /// pusta, gdy klipu jeszcze nie oglądała albo klip nie ma nazwy gry
+    pub gra: String,
 }
 
 #[derive(Serialize)]
@@ -44,6 +47,7 @@ pub fn lista(folder: &Path) -> Vec<Klip> {
 /// Dokłada klipy z jednego folderu (bez wchodzenia głębiej).
 fn zbierz(folder: &Path, klipy: &mut Vec<Klip>) {
     let Ok(wpisy) = std::fs::read_dir(folder) else { return };
+    let miniatury = folder_miniatur();
     for w in wpisy.flatten() {
         if !w.path().extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")) {
             continue;
@@ -56,7 +60,13 @@ fn zbierz(folder: &Path, klipy: &mut Vec<Klip>) {
         let nazwa = w.file_name().to_string_lossy().into_owned();
         let pulpit = nazwa.starts_with("Clipeon_Pulpit_");
         let film = jest_filmem(&nazwa);
-        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film });
+        // Ten sam klucz co w miniatura(): nazwa pliku bez rozszerzenia + rozmiar
+        let stem = w.path().file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let gra = std::fs::read_to_string(miniatury.join(format!("{stem}-{}.gra.txt", m.len())))
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra });
     }
 }
 
@@ -70,6 +80,43 @@ pub fn jest_filmem(nazwa: &str) -> bool {
 pub fn folder_miniatur() -> PathBuf {
     let baza = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
     baza.join("pl.clipper.app").join("miniatury")
+}
+
+/// Ikona programu o tej nazwie (tej samej, co w metadanych klipu), jeśli Clipeon ją zapisał.
+pub fn ikona_programu(nazwa: &str) -> Option<PathBuf> {
+    let plik = plik_ikony(nazwa)?;
+    std::fs::metadata(&plik).is_ok_and(|m| m.len() > 0).then_some(plik)
+}
+
+/// Zapisuje ikonę programu z jego pliku .exe (raz — kolejne wywołania nic nie robią). Biblioteka
+/// pokazuje ją przy klipach tej gry; klip ma w metadanych tylko nazwę, więc ikony leżą pod nazwą.
+pub fn zapamietaj_ikone(program: &crate::gra::Gra) {
+    let Some(plik) = plik_ikony(&program.nazwa) else { return };
+    if program.sciezka.is_empty() || plik.exists() {
+        return;
+    }
+    let Some(png) = crate::gra::ikona_png(&program.sciezka, 48) else { return };
+    if std::fs::create_dir_all(plik.parent().unwrap_or(Path::new("."))).is_ok() {
+        let _ = std::fs::write(&plik, png);
+    }
+}
+
+/// Plik ikony programu: miniatury\ikony\<nazwa>.png (znaki niedozwolone w nazwie pliku zamienione na _).
+fn plik_ikony(nazwa: &str) -> Option<PathBuf> {
+    let nazwa = nazwa.trim();
+    if nazwa.is_empty() {
+        return None;
+    }
+    let bezpieczna: String = nazwa
+        .chars()
+        .take(80)
+        .map(|z| if z.is_alphanumeric() || " -_.()+&'".contains(z) { z } else { '_' })
+        .collect();
+    let bezpieczna = bezpieczna.trim_end_matches(['.', ' ']);
+    if bezpieczna.is_empty() {
+        return None;
+    }
+    Some(folder_miniatur().join("ikony").join(format!("{bezpieczna}.png")))
 }
 
 /// Folder plików przygotowanych do przeciągnięcia z edytora (np. przycięty klip wrzucany na Discorda):
@@ -516,6 +563,19 @@ fn dlugosc_z_opisu(opis: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod testy {
+    #[test]
+    fn ikona_gry_ma_bezpieczna_nazwe_pliku() {
+        let nazwa = |n: &str| super::plik_ikony(n).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(nazwa("Counter-Strike 2").as_deref(), Some("Counter-Strike 2.png"));
+        assert_eq!(nazwa("Tom Clancy's: Siege / R6?").as_deref(), Some("Tom Clancy's_ Siege _ R6_.png"));
+        assert_eq!(nazwa("Zażółć gęślą").as_deref(), Some("Zażółć gęślą.png"));
+        // Kropka i spacja na końcu nazwy pliku w Windows znikają — obcinamy je od razu
+        assert_eq!(nazwa("Gra. ").as_deref(), Some("Gra.png"));
+        assert_eq!(nazwa("  "), None);
+        assert_eq!(nazwa("..."), None);
+        assert!(super::plik_ikony("Gra").unwrap().parent().unwrap().ends_with("ikony"));
+    }
+
     use super::{
         lista, nazwa_gry_z_opisu, nazwy_sciezek_z_opisu, obraz_z_opisu, piksele_kadru, sprawdz_sciezke, sprawdz_wynik_w, szczyty,
         usun_starsze, uruchom_z_limitem, znaczniki_z_opisu,

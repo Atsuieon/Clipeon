@@ -618,6 +618,8 @@ fn klipy(rdzen: State<'_, Rdzen>) -> Vec<klipy::Klip> {
 struct MiniaturaOkna {
     obraz: String,
     dlugosc: f64,
+    /// Gra albo program z metadanych klipu (pusta, gdy klip jej nie ma)
+    gra: String,
 }
 
 #[tauri::command]
@@ -629,10 +631,23 @@ async fn miniatura(app: AppHandle, sciezka: PathBuf) -> Result<MiniaturaOkna, St
         let m = klipy::miniatura(&klip)?;
         let bajty = std::fs::read(&m.obraz).map_err(|e| format!("Nie mogę odczytać miniatury: {e}"))?;
         let obraz = format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bajty));
-        Ok(MiniaturaOkna { obraz, dlugosc: m.dlugosc })
+        Ok(MiniaturaOkna { obraz, dlugosc: m.dlugosc, gra: m.gra })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Ikona gry/programu do kafelka klipu (data URL z PNG); None, gdy Clipeon jej nie zapisał.
+#[tauri::command]
+async fn ikona_programu(nazwa: String) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine as _;
+        let bajty = std::fs::read(klipy::ikona_programu(&nazwa)?).ok()?;
+        Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bajty)))
+    })
+    .await
+    .ok()
+    .flatten()
 }
 
 #[tauri::command]
@@ -771,6 +786,7 @@ fn gry(rdzen: State<'_, Rdzen>) -> Vec<crate::gra::Gra> {
             crate::gra::Gra {
                 nazwa: if cfg.gra_nazwa.is_empty() { cfg.gra.clone() } else { cfg.gra_nazwa.clone() },
                 proces: cfg.gra,
+                sciezka: String::new(),
             },
         );
     }
@@ -895,6 +911,7 @@ pub fn uruchom() {
             wstrzymaj_skroty,
             klipy,
             miniatura,
+            ikona_programu,
             pokaz_w_folderze,
             kopiuj_klip,
             usun_klip,

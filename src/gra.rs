@@ -20,7 +20,25 @@ pub struct Gra {
     pub nazwa: String,
     /// Nazwa pliku programu, np. „Cyberpunk2077.exe” (po niej zapamiętujemy wybór)
     pub proces: String,
+    /// Pełna ścieżka pliku .exe (z niej bierzemy ikonę do biblioteki klipów); pusta, gdy nie wiadomo
+    #[serde(skip)]
+    pub sciezka: String,
 }
+
+/// Powłoka Windows i sam Clipeon: na wierzchu, ale to nie „program, który nagrywasz”. Klip z pulpitu
+/// z otwartym Eksploratorem czy menu Start nie dostaje nazwy programu.
+const POWLOKA: &[&str] = &[
+    "explorer.exe",
+    "searchhost.exe",
+    "searchapp.exe",
+    "shellexperiencehost.exe",
+    "startmenuexperiencehost.exe",
+    "applicationframehost.exe",
+    "textinputhost.exe",
+    "lockapp.exe",
+    "clipeon.exe",
+    "clipper.exe",
+];
 
 /// Programy, które nigdy nie są grą: pulpit, powłoka Windows, przeglądarki, komunikatory, odtwarzacze,
 /// launchery gier, nagrywanie i sam Clipeon. Bez wybranej gry ścieżka „Gra” bierze dźwięk ostatniego
@@ -130,14 +148,14 @@ fn szeroki(tekst: &str) -> Vec<u16> {
     tekst.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Gra z okna na pierwszym planie; `monitor` ogranicza ją do nagrywanego ekranu
-/// (pusty = ekran główny). None, gdy na wierzchu jest pulpit, przeglądarka albo sam Clipeon.
-pub fn na_pierwszym_planie(monitor: &str) -> Option<Gra> {
+/// Dowolny program na wierzchu nagrywanego ekranu — też przeglądarka czy Discord (do nazwy klipu
+/// nagranego w trybie pulpitu). None, gdy na wierzchu jest pulpit, powłoka Windows albo sam Clipeon.
+pub fn na_wierzchu(monitor: &str) -> Option<Gra> {
     let okno = unsafe { GetForegroundWindow() };
     if okno.is_invalid() || !na_monitorze(okno, monitor) {
         return None;
     }
-    z_okna(okno)
+    program_z_okna(okno)
 }
 
 /// Pilnuje, czy na nagrywanym ekranie jest gra (ustawienie „Nagrywaj tylko grę”). Wołane przy każdej
@@ -254,6 +272,11 @@ unsafe extern "system" fn zbierz(okno: HWND, dane: LPARAM) -> BOOL {
 
 /// Gra z konkretnego okna (None, gdy okno jest niewidoczne, bez tytułu albo nie jest grą).
 fn z_okna(okno: HWND) -> Option<Gra> {
+    program_z_okna(okno).filter(|g| mozliwa_gra(&g.proces))
+}
+
+/// Program z konkretnego okna (None, gdy okno jest niewidoczne, bez tytułu albo to powłoka Windows).
+fn program_z_okna(okno: HWND) -> Option<Gra> {
     unsafe {
         if !IsWindowVisible(okno).as_bool() || IsIconic(okno).as_bool() {
             return None;
@@ -266,11 +289,11 @@ fn z_okna(okno: HWND) -> Option<Gra> {
         }
         let sciezka = sciezka_programu(okno)?;
         let proces = Path::new(&sciezka).file_name()?.to_string_lossy().into_owned();
-        if !mozliwa_gra(&proces) {
+        if proces.is_empty() || POWLOKA.contains(&proces.to_ascii_lowercase().as_str()) {
             return None;
         }
         let nazwa = opis_pliku(&sciezka).unwrap_or_else(|| tytul.trim().to_string());
-        Some(Gra { nazwa, proces })
+        Some(Gra { nazwa, proces, sciezka })
     }
 }
 
@@ -350,6 +373,80 @@ fn opis_z_zasobow(sciezka: &str) -> Option<String> {
     }
 }
 
+/// Ikona programu z pliku .exe jako PNG `rozmiar`×`rozmiar` (do biblioteki klipów). None, gdy plik
+/// nie ma ikony albo Windows jej nie dał.
+pub fn ikona_png(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
+    ikona_rgba(sciezka, rozmiar).map(|rgba| crate::png::zakoduj(&rgba, rozmiar, rozmiar))
+}
+
+/// Piksele ikony programu (RGBA, wiersze od góry).
+fn ikona_rgba(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::Gdi::{
+        BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HBITMAP, HDC, ReleaseDC,
+    };
+    use windows::Win32::UI::Shell::SHDefExtractIconW;
+    use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, GetIconInfo, HICON, ICONINFO};
+
+    /// Piksele bitmapy jako BGRA, wiersze od góry.
+    unsafe fn piksele(dc: HDC, bitmapa: HBITMAP, n: u32) -> Option<Vec<u8>> {
+        let mut info = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: n as i32,
+                biHeight: -(n as i32),
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB.0,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mut bajty = vec![0u8; (n * n * 4) as usize];
+        let wiersze =
+            unsafe { GetDIBits(dc, bitmapa, 0, n, Some(bajty.as_mut_ptr() as *mut _), &mut info, DIB_RGB_COLORS) };
+        (wiersze == n as i32).then_some(bajty)
+    }
+
+    if sciezka.is_empty() {
+        return None;
+    }
+    unsafe {
+        let plik = szeroki(sciezka);
+        let mut ikona = HICON::default();
+        SHDefExtractIconW(PCWSTR(plik.as_ptr()), 0, 0, Some(&mut ikona), None, rozmiar).ok().ok()?;
+        if ikona.is_invalid() {
+            return None;
+        }
+        let mut info = ICONINFO::default();
+        let wynik = GetIconInfo(ikona, &mut info).ok().and_then(|_| {
+            let dc = GetDC(None);
+            let kolor = if info.hbmColor.is_invalid() { None } else { piksele(dc, info.hbmColor, rozmiar) };
+            let maska = piksele(dc, info.hbmMask, rozmiar);
+            ReleaseDC(None, dc);
+            let mut bgra = kolor?;
+            // Stare ikony nie mają kanału przezroczystości — wtedy bierzemy ją z maski (czarne = widać)
+            if bgra.chunks(4).all(|p| p[3] == 0) {
+                let maska = maska?;
+                for (p, m) in bgra.chunks_mut(4).zip(maska.chunks(4)) {
+                    p[3] = if m[0] == 0 { 255 } else { 0 };
+                }
+            }
+            for p in bgra.chunks_mut(4) {
+                p.swap(0, 2);
+            }
+            Some(bgra)
+        });
+        if !info.hbmColor.is_invalid() {
+            let _ = DeleteObject(info.hbmColor.into());
+        }
+        if !info.hbmMask.is_invalid() {
+            let _ = DeleteObject(info.hbmMask.into());
+        }
+        let _ = DestroyIcon(ikona);
+        wynik
+    }
+}
+
 /// Czy okno jest na nagrywanym ekranie (`monitor` pusty = ekran główny).
 fn na_monitorze(okno: HWND, monitor: &str) -> bool {
     unsafe {
@@ -368,7 +465,23 @@ fn na_monitorze(okno: HWND, monitor: &str) -> bool {
 
 #[cfg(test)]
 mod testy {
-    use super::{POMIJANE, glowny, mozliwa_gra, ten_sam};
+    use super::{POMIJANE, glowny, ikona_png, ikona_rgba, mozliwa_gra, ten_sam};
+
+    #[test]
+    fn ikona_z_pliku_exe_ma_przezroczyste_tlo_i_widoczny_rysunek() {
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let sciezka = format!(r"{windows}\explorer.exe");
+        let rgba = ikona_rgba(&sciezka, 48).expect("brak ikony Eksploratora");
+        assert_eq!(rgba.len(), 48 * 48 * 4);
+        let alfa: Vec<u8> = rgba.chunks(4).map(|p| p[3]).collect();
+        assert!(alfa.contains(&255), "ikona jest cała przezroczysta");
+        assert!(alfa.contains(&0), "ikona nie ma przezroczystego tła");
+        // Kolory nie są same czarne (zła kolejność kanałów albo pusta bitmapa)
+        assert!(rgba.chunks(4).any(|p| p[3] > 0 && (p[0] > 40 || p[1] > 40 || p[2] > 40)));
+        let png = ikona_png(&sciezka, 48).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(ikona_png("", 48).is_none());
+    }
 
     #[test]
     fn dzwiek_gry_bierze_glowny_proces_programu() {
