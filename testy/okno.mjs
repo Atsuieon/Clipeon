@@ -69,6 +69,8 @@ function udawanyTauri() {
     gry: () => [{ nazwa: "Gra testowa", proces: "gra.exe" }, { nazwa: "Druga gra", proces: "druga.exe" }],
     monitory: () => [{ id: "\\\\.\\DISPLAY1", numer: 1, glowny: true, nazwa: "Monitor", opis: "Ekran 1", szerokosc: 1920, wysokosc: 1080, hz: 144, hdr: false }],
     klipy: () => window.__klipy || [],
+    miniatura: (a) => window.__miniatury?.[a.sciezka] || null,
+    ikona_programu: (a) => window.__ikony?.[a.nazwa] || null,
     przelacz_film: () => {
       window.__filmy = (window.__filmy || 0) + 1;
     },
@@ -373,6 +375,119 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   sprawdz(szklo.karta.includes("blur"), `karta nie rozmywa tła: ${szklo.karta}`);
   sprawdz(szklo.klip === "none", `kafelek klipu rozmywa tło (koszt GPU): ${szklo.klip}`);
   sprawdz(szklo.gora.includes("blur"), `pasek górny nie rozmywa tła: ${szklo.gora}`);
+}
+
+// Kafelki klipów (wariant B, 1.5.6): gra z ikoną na kadrze, „Pulpit · program”, filtry gier nad listą
+{
+  await strona.evaluate(() => {
+    const teraz = Date.now();
+    // Kadr: kolorowe niebo z „górami”, żeby zrzut przypominał prawdziwą miniaturę
+    const kadr = (odcien) => {
+      const c = Object.assign(document.createElement("canvas"), { width: 480, height: 270 });
+      const g = c.getContext("2d");
+      const niebo = g.createLinearGradient(0, 0, 0, 270);
+      niebo.addColorStop(0, `hsl(${odcien} 45% 8%)`);
+      niebo.addColorStop(1, `hsl(${odcien} 60% 30%)`);
+      g.fillStyle = niebo;
+      g.fillRect(0, 0, 480, 270);
+      g.fillStyle = `hsl(${odcien} 80% 75%)`;
+      g.beginPath();
+      g.arc(240, 175, 32, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = `hsl(${odcien} 30% 6%)`;
+      g.beginPath();
+      g.moveTo(0, 270);
+      for (let x = 0; x <= 480; x += 40) g.lineTo(x, 170 + 30 * Math.sin(x / 50 + odcien));
+      g.lineTo(480, 270);
+      g.fill();
+      return c.toDataURL("image/jpeg");
+    };
+    const ikona = (() => {
+      const c = Object.assign(document.createElement("canvas"), { width: 48, height: 48 });
+      const g = c.getContext("2d");
+      g.fillStyle = "#ff4655";
+      g.beginPath();
+      g.roundRect(4, 4, 40, 40, 9);
+      g.fill();
+      g.fillStyle = "#fff";
+      g.font = "bold 26px sans-serif";
+      g.textAlign = "center";
+      g.fillText("V", 24, 33);
+      return c.toDataURL("image/png");
+    })();
+    const k = (nazwa, min, gra, pulpit = false) => ({
+      sciezka: `C:\\Klipy\\${nazwa}.mp4`, nazwa: `${nazwa}.mp4`, rozmiar: 48e6, czas_ms: teraz - min * 60000, pulpit, film: false, gra,
+    });
+    window.__klipy = [
+      k("Clipeon_2026-11-28_22-31-00", 1, "Valorant"),
+      // Nowy klip: lista nie zna jeszcze gry, poznaje ją dopiero z miniatury
+      k("Clipeon_2026-11-28_22-18-00", 2, ""),
+      k("Clipeon_Pulpit_2026-11-28_21-57-00", 3, "Google Chrome", true),
+      k("Clipeon_2026-11-28_21-40-00", 4, "Valorant"),
+      k("Clipeon_2026-11-01_12-00-00", 60 * 24 * 40, ""),
+    ];
+    window.__miniatury = Object.fromEntries(
+      window.__klipy.map((x, i) => [x.sciezka, { obraz: kadr([340, 15, 175, 290, 210][i]), dlugosc: [30, 30, 30, 72, 30][i], gra: i === 1 ? "Counter-Strike 2" : x.gra }]),
+    );
+    window.__ikony = { Valorant: ikona };
+  });
+  await strona.click('[data-zakladka="filmy"]');
+  await strona.click('[data-zakladka="klipy"]');
+  await strona.waitForTimeout(600);
+  const kafelki = () =>
+    strona.evaluate(() =>
+      [...document.querySelectorAll("#siatka .karta.klip")].map((k) => ({
+        nazwa: k.querySelector(".nazwa-klipu").textContent,
+        opis: k.querySelector(".pomoc").textContent,
+        widoczny: !k.hidden,
+        ikona: k.querySelector(".ikona-gry").hidden ? "" : k.querySelector(".ikona-gry img") ? "obrazek" : k.querySelector(".ikona-gry").dataset.litera,
+      })),
+    );
+  const filtry = () => strona.evaluate(() => [...document.querySelectorAll("#filtry .filtr")].map((b) => b.textContent));
+  let lista = await kafelki();
+  sprawdz(JSON.stringify(lista.map((x) => x.nazwa).slice(0, 4)) === JSON.stringify(["Valorant", "Counter-Strike 2", "Pulpit · Google Chrome", "Valorant"]), `napisy na kafelkach: ${JSON.stringify(lista.map((x) => x.nazwa))}`);
+  sprawdz(lista[0].ikona === "obrazek" && lista[1].ikona === "C" && lista[4].ikona === "", `ikony gier na kafelkach: ${JSON.stringify(lista.map((x) => x.ikona))}`);
+  sprawdz(/· 48 MB$/.test(lista[0].opis) && !lista[4].opis.includes("·"), `data i rozmiar pod nazwą gry: ${JSON.stringify(lista.map((x) => x.opis))}`);
+  sprawdz(JSON.stringify(await filtry()) === JSON.stringify(["Wszystkie5", "Valorant2", "Counter-Strike 21", "Pulpit1", "Inne1"]), `filtry gier: ${JSON.stringify(await filtry())}`);
+  // Długość i znaczek zmian w prawym górnym rogu, napis na dole kadru
+  const uklad = await strona.evaluate(() => {
+    const k = document.querySelector("#siatka .karta.klip");
+    const r = (s) => k.querySelector(s).getBoundingClientRect();
+    return { karta: k.getBoundingClientRect(), dlugosc: r(".dlugosc"), opis: r(".opis"), obraz: r(".obraz") };
+  });
+  sprawdz(uklad.dlugosc.top - uklad.karta.top < 20 && uklad.karta.right - uklad.dlugosc.right < 20, "długość klipu nie jest w prawym górnym rogu");
+  sprawdz(Math.abs(uklad.opis.bottom - uklad.karta.bottom) < 2 && Math.abs(uklad.obraz.bottom - uklad.karta.bottom) < 2, "napis albo kadr nie sięga dołu kafelka");
+  await zrzut("0d-kafelki");
+  await strona.click('#filtry .filtr[data-grupa="Valorant"]');
+  lista = await kafelki();
+  sprawdz(lista.filter((x) => x.widoczny).length === 2 && lista.filter((x) => x.widoczny).every((x) => x.nazwa === "Valorant"), "filtr Valorant pokazuje inne klipy");
+  sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `podsumowanie po filtrze: „${await strona.textContent("#podsumowanie")}”`);
+  // Sekcja daty bez klipów z tej gry znika razem z nagłówkiem
+  sprawdz((await strona.locator("#siatka h2.sekcja:visible").count()) === 1, "zostaje pusta sekcja daty po filtrze");
+  await strona.click("#siatka .karta.klip:visible .zaznacz");
+  await strona.click("#zaznacz-wszystko");
+  sprawdz((await strona.textContent("#ile-zaznaczonych")).startsWith("2 "), `„Zaznacz wszystko” bierze klipy spoza filtra: ${await strona.textContent("#ile-zaznaczonych")}`);
+  sprawdz((await strona.locator("#siatka .karta.klip.zaznaczony").count()) === 2, "zaznaczone kafelki nie są podświetlone");
+  await strona.waitForTimeout(250);
+  await zrzut("0e-kafelki-filtr");
+  await strona.click("#odznacz");
+  await strona.click('#filtry .filtr[data-grupa=""]');
+  sprawdz((await kafelki()).every((x) => x.widoczny), "„Wszystkie” nie pokazuje wszystkich klipów");
+  // Odświeżenie listy pamięta wybraną grę
+  await strona.click('#filtry .filtr[data-grupa="Pulpit"]');
+  await strona.click("#odswiez");
+  await strona.waitForTimeout(300);
+  sprawdz((await kafelki()).filter((x) => x.widoczny).map((x) => x.nazwa).join() === "Pulpit · Google Chrome", "odświeżenie listy gubi wybrany filtr");
+  await strona.click('#filtry .filtr[data-grupa=""]');
+  // Tylko jedna grupa — filtrów nie ma
+  await strona.evaluate(() => (window.__klipy = window.__klipy.filter((x) => x.gra === "Valorant")));
+  await strona.click("#odswiez");
+  await strona.waitForTimeout(300);
+  sprawdz(await strona.isHidden("#filtry"), "filtry widoczne przy klipach jednej gry");
+  await strona.evaluate(() => {
+    window.__miniatury = null;
+    window.__ikony = null;
+  });
 }
 await strona.evaluate(() => (window.__klipy = []));
 await strona.click('[data-zakladka="filmy"]');

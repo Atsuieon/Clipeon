@@ -2,6 +2,11 @@
 
 ## 1.5.6
 
+- **Nowe kafelki klipów w bibliotece.** Kadr z klipu wypełnia cały kafelek, a na jego dole jest nazwa gry z jej ikoną (wziętą z pliku .exe gry), pod nią data i rozmiar. Długość klipu jest w prawym górnym rogu.
+- **Klip nagrany w trybie pulpitu ma nazwę programu**, który był wtedy na wierzchu, np. „Pulpit · Google Chrome”. Wcześniej klipy z przeglądarki, Discorda czy pulpitu nie miały żadnej nazwy.
+- **Filtry gier nad listą**: Wszystkie, każda gra osobno, Pulpit (z liczbą klipów). „Zaznacz wszystko” i Shift+klik biorą tylko klipy z wybranej gry, a podsumowanie pod tytułem liczy to, co widać.
+- Nazwa gry była zapisywana w klipie od dawna, ale biblioteka jej nie pokazywała (błąd w przekazywaniu miniatury) — teraz widać ją też w tytule edytora.
+- W pliku zostaje znak, że klip nagrał Clipeon: komentarz „Clipped with Clipeon 1.5.6” (we właściwościach pliku, pole „Komentarze”), obok nazwy gry w tytule. Przycięte i zmniejszone wersje dziedziczą go z oryginału. Nazwy plików zostają takie jak były (`Clipeon_…`).
 - **Nowy układ edytora: „Zapisz” widać zawsze.** Na dole okienka jest pasek przyklejony do krawędzi: Format, Rozmiar, Kadr i Opcje (Dokładne cięcie, Zachowaj oryginał) rozwijają się z niego w górę, a obok są „Cofnij zmiany” i „Zapisz”. Wcześniej przy wielu rozmiarach okna format, rozmiar i przycisk zapisu były pod dołem okienka i trzeba było je przewijać. Obraz zajmuje teraz całą resztę wysokości okienka.
 - „Początek tutaj”, „Koniec tutaj” i „Cały klip” stoją obok czasu, a oś czasu ma własny rząd, wyrównany z wykresami ścieżek dźwięku.
 - **Cofnij zmiany**: jednym kliknięciem wraca cały klip, głośność 100%, bez kadru, MP4 bez zmiany rozmiaru.

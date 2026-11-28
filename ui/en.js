@@ -221,6 +221,9 @@ window.SLOWNIK_EN = {
   "Brak": "None",
   "Cofnij zmiany": "Undo changes",
   "Niezapisane zmiany": "Unsaved changes",
+  "Wszystkie": "All",
+  "Inne": "Other",
+  "Filtruj według gry": "Filter by game",
   "Edytor pamięta Twoje zmiany tego klipu — otwórz go, żeby je zapisać albo cofnąć": "The editor remembers your changes to this clip — open it to save or undo them",
   "Początek zaznaczenia w miejscu odtwarzania": "Start the selection at the playhead",
   "Koniec zaznaczenia w miejscu odtwarzania": "End the selection at the playhead",
@@ -360,6 +363,10 @@ window.SLOWNIK_EN = {
   "Te trzy powtórzenia za bardzo się różnią (może coś przerwało). Spróbuj jeszcze raz, w ciszy.": "These three takes differ too much (maybe something interrupted). Try again somewhere quiet."
  },
  "wzory": [
+  [
+   "^Pulpit · (.+)$",
+   "Desktop · $1"
+  ],
   [
    "^Niezapisane zmiany · (\\d+) s$",
    "Unsaved changes · $1 s"

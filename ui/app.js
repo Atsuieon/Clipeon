@@ -504,11 +504,10 @@ function pompujMiniatury() {
           d.textContent = formatCzas(m.dlugosc);
           d.hidden = false;
         }
-        // Gra zapisana w metadanych klipu — pokazujemy ją zamiast samej nazwy pliku
-        if (m.gra) {
+        // Gra zapisana w metadanych klipu (lista zna ją tylko, gdy miniatura już była)
+        if (m.gra && m.gra !== klip.gra) {
           klip.gra = m.gra;
-          karta.querySelector(".pomoc").textContent = `${formatMB(klip.rozmiar)} · ${m.gra}`;
-          karta.querySelector(".pomoc").title = klip.nazwa;
+          poznanoGre(karta, klip);
         }
       })
       .catch(() => {})
@@ -561,14 +560,14 @@ async function wczytajKlipy() {
     }
     const karta = document.createElement("button");
     karta.className = "karta klip";
+    // Wariant B (1.5.6): kadr na całym kafelku, na dole napis z ikoną gry, data i rozmiar
     karta.innerHTML = `
-      <div class="obraz"><img alt=""><span class="dlugosc" hidden></span><span class="graj">${ikona("graj")}</span>
+      <div class="obraz"><img alt=""><span class="graj">${ikona("graj")}</span>
         <span class="zaznacz" role="checkbox" aria-checked="false" aria-label="Zaznacz" tabindex="-1">${ikona("ptaszek")}</span>
-        ${klip.pulpit ? '<span class="znaczek" title="Nagrane w trybie pulpitu">Pulpit</span>' : ""}
-        <span class="znaczek-zmian" hidden></span></div>
-      <div class="opis"><h3></h3><p class="pomoc"></p></div>`;
-    karta.querySelector("h3").textContent = formatData(klip.czas_ms);
-    karta.querySelector(".pomoc").textContent = `${formatMB(klip.rozmiar)} · ${klip.nazwa}`;
+        <span class="rog"><span class="znaczek-zmian" hidden></span><span class="dlugosc" hidden></span></span></div>
+      <div class="opis"><h3><span class="ikona-gry" hidden></span><span class="nazwa-klipu"></span></h3><p class="pomoc"></p></div>`;
+    karta.title = klip.nazwa;
+    opiszKafelek(karta, klip);
     karta.dataset.sciezka = klip.sciezka;
     karta.addEventListener("click", (e) => {
       if (poPrzeciaganiu) return;
@@ -587,8 +586,121 @@ async function wczytajKlipy() {
     siatka.append(karta);
     pobierzMiniature(klip, karta);
   }
+  odswiezFiltry();
   odswiezZnaczkiZmian();
   odswiezZaznaczenie();
+}
+
+// ---------- Kafelki klipów: nazwa gry, ikona i filtry gier ----------
+
+/** Grupa klipu w filtrach nad listą: gra z metadanych, „Pulpit” albo „Inne” (klip bez nazwy gry). */
+const grupaKlipu = (klip) => (klip.pulpit ? "Pulpit" : klip.gra || "Inne");
+
+/** Napis na kafelku: gra albo program z metadanych („Pulpit · Google Chrome” w trybie pulpitu). */
+function opiszKafelek(karta, klip) {
+  const nazwa = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "Pulpit") : klip.gra;
+  // Klip bez nazwy gry (sprzed 1.5.6 albo z samego pulpitu) — w tytule zostaje data, jak dawniej
+  karta.querySelector(".nazwa-klipu").textContent = nazwa || formatData(klip.czas_ms);
+  karta.querySelector(".pomoc").textContent = nazwa
+    ? `${formatData(klip.czas_ms)} · ${formatMB(klip.rozmiar)}`
+    : formatMB(klip.rozmiar);
+  karta.dataset.grupa = grupaKlipu(klip);
+  const znak = karta.querySelector(".ikona-gry");
+  znak.hidden = !klip.gra;
+  if (klip.gra) ikonaGry(klip.gra, znak);
+}
+
+// Ikony gier z pliku .exe (Clipeon zapisuje je przy nagrywaniu); jedna prośba na nazwę
+const ikonyGier = new Map();
+
+function ikonaGry(nazwa, znak) {
+  // Zanim przyjdzie ikona (albo gdy jej nie ma): pierwsza litera na kolorze wyliczonym z nazwy
+  let h = 0;
+  for (const z of nazwa) h = (h * 31 + z.codePointAt(0)) % 360;
+  znak.style.setProperty("--odcien", h);
+  znak.dataset.litera = [...nazwa.trim()][0]?.toUpperCase() || "?";
+  if (!ikonyGier.has(nazwa)) ikonyGier.set(nazwa, invoke("ikona_programu", { nazwa }).catch(() => null));
+  ikonyGier.get(nazwa).then((url) => {
+    if (!url) return znak.classList.remove("z-obrazkiem");
+    let img = znak.querySelector("img");
+    if (!img) {
+      img = document.createElement("img");
+      img.alt = "";
+      znak.append(img);
+    }
+    img.src = url;
+    znak.classList.add("z-obrazkiem");
+  });
+}
+
+let filtrGry = "";
+
+/** Przyciski filtrów nad listą (Wszystkie / gry / Pulpit / Inne) i ukrycie klipów spoza wybranej grupy. */
+function odswiezFiltry() {
+  const karty = [...document.querySelectorAll("#siatka .karta.klip")];
+  const ile = new Map();
+  for (const k of karty) ile.set(k.dataset.grupa, (ile.get(k.dataset.grupa) || 0) + 1);
+  // Najpierw gry od najczęstszej, na końcu Pulpit i Inne
+  const koniec = (g) => (g === "Pulpit" ? 1 : g === "Inne" ? 2 : 0);
+  const grupy = [...ile.keys()].sort((a, b) => koniec(a) - koniec(b) || ile.get(b) - ile.get(a) || a.localeCompare(b));
+  if (!ile.has(filtrGry)) filtrGry = "";
+  const pasek = $("filtry");
+  // Filtry mają sens dopiero, gdy jest z czego wybierać
+  pasek.hidden = grupy.length < 2;
+  pasek.replaceChildren(
+    ...[["", karty.length], ...grupy.map((g) => [g, ile.get(g)])].map(([g, n]) => {
+      const b = document.createElement("button");
+      b.className = "filtr";
+      b.dataset.grupa = g;
+      b.setAttribute("aria-pressed", String(g === filtrGry));
+      const nazwa = document.createElement("span");
+      nazwa.textContent = g || "Wszystkie";
+      const licznik = document.createElement("span");
+      licznik.className = "licznik";
+      licznik.textContent = n;
+      b.append(nazwa, licznik);
+      return b;
+    }),
+  );
+  if (pasek.hidden) filtrGry = "";
+  pokazGrupe();
+}
+
+/** Ukrywa kafelki spoza wybranej gry (i sekcje dat, w których nic nie zostało). */
+function pokazGrupe() {
+  for (const k of document.querySelectorAll("#siatka .karta.klip")) k.hidden = !!filtrGry && k.dataset.grupa !== filtrGry;
+  for (const siatka of document.querySelectorAll("#siatka .siatka")) {
+    const pusta = !siatka.querySelector(".karta.klip:not([hidden])");
+    siatka.hidden = pusta;
+    siatka.previousElementSibling.hidden = pusta;
+  }
+  for (const b of $("filtry").children) b.setAttribute("aria-pressed", String(b.dataset.grupa === filtrGry));
+  // Podsumowanie pod tytułem liczy to, co widać
+  const widoczne = kolejnosc.filter((k) => !filtrGry || grupaKlipu(k) === filtrGry);
+  if (widoczne.length) {
+    $("podsumowanie").textContent = `${widoczne.length} ${odmiana(widoczne.length)} · ${formatMB(widoczne.reduce((a, k) => a + k.rozmiar, 0))}`;
+  }
+  // Zaznaczenie i Shift+klik działają tylko na widocznych klipach
+  for (const s of [...zaznaczone]) {
+    const k = kolejnosc.find((x) => x.sciezka === s);
+    if (k && filtrGry && grupaKlipu(k) !== filtrGry) zaznaczone.delete(s);
+  }
+  odswiezZaznaczenie();
+}
+
+$("filtry").addEventListener("click", (e) => {
+  const b = e.target.closest(".filtr");
+  if (!b) return;
+  filtrGry = b.dataset.grupa;
+  pokazGrupe();
+});
+
+/** Nazwa gry poznana dopiero z miniatury (nowy klip): napis na kafelku i liczniki filtrów od nowa. */
+let filtryZaChwile = 0;
+function poznanoGre(karta, klip) {
+  opiszKafelek(karta, klip);
+  clearTimeout(filtryZaChwile);
+  filtryZaChwile = setTimeout(odswiezFiltry, 150);
 }
 
 // ---------- Zaznaczanie wielu klipów ----------
@@ -607,7 +719,9 @@ function zaznaczZakres(od, doKlipu) {
   const a = kolejnosc.findIndex((k) => k.sciezka === od.sciezka);
   const b = kolejnosc.findIndex((k) => k.sciezka === doKlipu.sciezka);
   if (a < 0 || b < 0) return przelaczZaznaczenie(doKlipu);
-  for (const k of kolejnosc.slice(Math.min(a, b), Math.max(a, b) + 1)) zaznaczone.add(k.sciezka);
+  for (const k of kolejnosc.slice(Math.min(a, b), Math.max(a, b) + 1)) {
+    if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
+  }
   odswiezZaznaczenie();
 }
 
@@ -638,7 +752,7 @@ function odswiezZaznaczenie() {
 }
 
 $("zaznacz-wszystko").addEventListener("click", () => {
-  for (const k of kolejnosc) zaznaczone.add(k.sciezka);
+  for (const k of kolejnosc) if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
   odswiezZaznaczenie();
 });
 $("odznacz").addEventListener("click", wyczyscZaznaczenie);
@@ -776,7 +890,9 @@ function odtworz(klip) {
   zapamietajEdycje(); // zmiany poprzednio otwartego klipu
   zamknijMenuZapisu();
   odtwarzany = klip;
-  $("odtw-tytul").textContent = formatData(klip.czas_ms);
+  // Tytuł edytora jak napis na kafelku: gra (albo „Pulpit · program”), a bez niej data
+  const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
+  $("odtw-tytul").textContent = nazwaGry ? `${nazwaGry} · ${formatData(klip.czas_ms)}` : formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
   $("wynik").hidden = true;
   $("postep").hidden = true;

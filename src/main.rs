@@ -22,6 +22,7 @@ mod karty;
 mod klipy;
 mod odzyskiwanie;
 mod pamiec;
+mod png;
 mod pomiar;
 mod rozpoznawanie;
 mod powiadomienie;

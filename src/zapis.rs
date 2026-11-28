@@ -81,6 +81,7 @@ pub fn zapisz(
         if let Some(g) = gra.as_deref().filter(|g| !g.is_empty()) {
             cmd.args(["-metadata", &format!("title={g}")]);
         }
+        cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
         cmd.args(["-movflags", "+faststart", "-f", "mp4"]).arg(&tymczasowy).stdin(Stdio::piped());
 
         let mut ffmpeg = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
