@@ -215,6 +215,7 @@ window.SLOWNIK_EN = {
   "Przygotowuję plik…": "Preparing the file…",
   "Zapisuję…": "Saving…",
   "Zapisano. Oryginał jest w Koszu": "Saved. The original is in the Recycle Bin",
+  "Przywrócono zmiany z ostatniej edycji tego klipu": "Restored your last edits to this clip",
   "Przygotowuję plik do przeciągnięcia…": "Preparing the file for dragging…",
   "Skopiowano — wklej Ctrl+V w Discordzie": "Copied — paste with Ctrl+V in Discord",
   "Klip przeniesiony do Kosza": "Clip moved to the Recycle Bin",

@@ -650,6 +650,7 @@ $("usun-zaznaczone").addEventListener("click", async () => {
     try {
       await invoke("usun_klip", { sciezka });
       zaznaczone.delete(sciezka);
+      zapomnijEdycje(sciezka);
     } catch {
       bledy++;
     }
@@ -759,8 +760,18 @@ let proporcjeKadru = 0; // 0 = dowolne, inaczej szerokość / wysokość
 const dzwiek = { ctx: null, sciezki: [], klip: null };
 
 const ROZMIARY = [null, 10, 20, 50, 100];
+// Zapamiętane zmiany każdego klipu (patrz „zapamiętane zmiany każdego klipu”)
+const PAMIEC_EDYCJI = "clipeon.edycje";
+const EDYCJE_MAX = 300; // najstarsze ponad tę liczbę są zapominane
+let edytowany = null; // ścieżka klipu, którego zmiany zapamiętujemy (null = nic)
+let doPrzywrocenia = {};
+let zapamietaneZakres = null; // { start, koniec } z pamięci — używa go wczytanie długości klipu
+let przywrocono = false;
+let zapisEdycji = null;
+
 
 function odtworz(klip) {
+  zapamietajEdycje(); // zmiany poprzednio otwartego klipu
   odtwarzany = klip;
   $("odtw-tytul").textContent = formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
@@ -776,12 +787,14 @@ function odtworz(klip) {
   infoKlipu = INFO_DOMYSLNE;
   ulozZnaczniki();
   ostatniEksport = null;
+  wczytajEdycje(klip);
   zatrzymajDzwiekNaZywo();
   przygotujGlosnosc(klip);
   const v = $("wideo");
   // Znacznik w adresie omija pamięć podręczną WebView — po „Zastąp oryginał” plik ma tę samą nazwę,
   // ale inną treść, a stary, zapamiętany rozmiar zostawiał pusty podgląd
   v.src = `${convertFileSrc(klip.sciezka)}?v=${Date.now()}`;
+  przywrocEdycje();
   $("odtwarzacz").hidden = false;
   window.Tlo?.odswiez(); // tło stoi, gdy zasłania je edytor
   window.Napis?.odswiez();
@@ -792,6 +805,8 @@ function odtworz(klip) {
 function zamknijOdtwarzacz() {
   if (eksportTrwa) return dymek("Poczekaj, aż skończy się zapisywanie");
   if (wPelnym()) document.exitFullscreen().catch(() => {});
+  zapamietajEdycje();
+  edytowany = null;
   const v = $("wideo");
   v.pause();
   v.removeAttribute("src");
@@ -817,7 +832,9 @@ $("wideo").addEventListener("loadeddata", () => {
 
 $("wideo").addEventListener("loadedmetadata", () => {
   dlugosc = $("wideo").duration || 0;
-  zakres = { start: 0, koniec: dlugosc };
+  zakres = zakresStartowy();
+  if (zakres.start > 0) $("wideo").currentTime = zakres.start;
+  przywrocEdycje();
   odswiezEdytor();
   ulozKadr();
   ulozZnaczniki();
@@ -973,6 +990,7 @@ function odswiezEdytor() {
   odswiezZakresSciezek();
   ustawGlosnoscNaZywo();
   odswiezGlowice();
+  zapamietajEdycjeZaChwile();
 }
 
 // Uchwyty i klikanie w oś
@@ -1024,6 +1042,7 @@ $("os").addEventListener("pointerdown", (e) => {
 
 $("ustaw-start").addEventListener("click", () => przesun("start", $("wideo").currentTime));
 $("ustaw-koniec").addEventListener("click", () => przesun("koniec", $("wideo").currentTime));
+$("zachowaj").addEventListener("change", () => odswiezEdytor());
 $("resetuj").addEventListener("click", () => {
   zakres = { start: 0, koniec: dlugosc };
   odswiezEdytor();
@@ -1083,7 +1102,7 @@ async function przygotujGlosnosc(klip) {
   // Gdy podgląd nie zna długości (kodek nieobsługiwany przez WebView), bierzemy ją z pliku
   if (!dlugosc && info.dlugosc) {
     dlugosc = info.dlugosc;
-    zakres = { start: 0, koniec: dlugosc };
+    zakres = zakresStartowy();
   }
   const opisy = opisySciezek(info);
   const moje = opisy.map(({ nazwa, ikona: ikonaNazwa }) => {
@@ -1105,6 +1124,7 @@ async function przygotujGlosnosc(klip) {
     return s;
   });
   sciezkiGlosu = moje;
+  przywrocEdycje();
   odswiezEdytor();
   ulozSciezki();
   odswiezSciezki();
@@ -1274,6 +1294,151 @@ function biezaceZlecenie() {
     format: formatZapisu,
   };
 }
+
+// ---------- Edytor: zapamiętane zmiany każdego klipu ----------
+// Po wyjściu z edytora zmiany klipu (zaznaczenie, głośność ścieżek, kadr z proporcjami, format, rozmiar,
+// „Zachowaj oryginał”) zostają zapamiętane i wracają, gdy otworzysz ten sam klip jeszcze raz.
+// Pamięć okna (localStorage), klucz = ścieżka pliku. Rozmiar pliku pilnuje, że to dalej ten sam plik:
+// po „Zastąp oryginał” albo podmianie pliku stare zmiany do niego nie pasują (i są zapominane).
+// Część zmian da się przywrócić dopiero, gdy klip się wczyta (długość, ścieżki, wymiary obrazu) —
+// do tego czasu czekają w „doPrzywrocenia”, a zapis bierze je stamtąd, a nie z pustego edytora.
+
+function czytajPamiecEdycji() {
+  try {
+    const e = JSON.parse(localStorage.getItem(PAMIEC_EDYCJI));
+    return e && typeof e === "object" ? e : {};
+  } catch {
+    return {};
+  }
+}
+
+function piszPamiecEdycji(e) {
+  const klucze = Object.keys(e);
+  if (klucze.length > EDYCJE_MAX) {
+    klucze.sort((a, b) => (e[a].czas || 0) - (e[b].czas || 0));
+    for (const k of klucze.slice(0, klucze.length - EDYCJE_MAX)) delete e[k];
+  }
+  try {
+    localStorage.setItem(PAMIEC_EDYCJI, JSON.stringify(e));
+  } catch {}
+}
+
+function wczytajEdycje(klip) {
+  edytowany = klip.sciezka;
+  przywrocono = false;
+  const zapis = czytajPamiecEdycji()[klip.sciezka];
+  const pasuje = zapis && zapis.plik === klip.rozmiar;
+  if (zapis && !pasuje) zapomnijEdycje(klip.sciezka, false);
+  const { plik, czas, zakres: z, ...reszta } = pasuje ? zapis : {};
+  doPrzywrocenia = reszta;
+  zapamietaneZakres = Array.isArray(z) && z.length === 2 ? { start: Number(z[0]) || 0, koniec: Number(z[1]) || 0 } : null;
+  if (pasuje) przywrocono = true;
+}
+
+// Zaznaczenie po wczytaniu długości klipu: zapamiętane (w granicach klipu) albo cały klip
+function zakresStartowy() {
+  const z = zapamietaneZakres;
+  if (!z || !dlugosc) return { start: 0, koniec: dlugosc };
+  const start = Math.min(Math.max(z.start, 0), Math.max(dlugosc - 0.5, 0));
+  const koniec = Math.min(Math.max(z.koniec, start + 0.5), dlugosc);
+  return { start, koniec };
+}
+
+// Przywraca to, co już się da (wołane po każdym etapie wczytywania klipu)
+function przywrocEdycje() {
+  const p = doPrzywrocenia;
+  if (!odtwarzany) return;
+  if ("zachowaj" in p) {
+    $("zachowaj").checked = !!p.zachowaj;
+    delete p.zachowaj;
+  }
+  // Format i rozmiar dopiero z opisem pliku (WebP zależy od ffmpeg)
+  if (("format" in p || "mb" in p) && infoKlipu !== INFO_DOMYSLNE) {
+    if (["gif", "webp"].includes(p.format) && (p.format === "gif" || infoKlipu.webp)) formatZapisu = p.format;
+    const mozliwe = formatZapisu === "mp4" ? ROZMIARY : [null, 10];
+    if (mozliwe.includes(p.mb)) rozmiarDocelowy = p.mb;
+    delete p.format;
+    delete p.mb;
+  }
+  if ("glosnosci" in p && infoKlipu !== INFO_DOMYSLNE) {
+    const g = Array.isArray(p.glosnosci) ? p.glosnosci : [];
+    if (g.length === sciezkiGlosu.length) {
+      sciezkiGlosu.forEach((s, i) => {
+        s.glosnosc = Math.min(Math.max(Number(g[i]) || 0, 0), 2);
+        if (s.glosnosc > 0) s.przed = s.glosnosc;
+      });
+      odswiezSciezki();
+    }
+    delete p.glosnosci;
+  }
+  if ("kadr" in p && wymiaryKlipu()[0]) {
+    const k = p.kadr;
+    if (k && [k.x, k.y, k.szer, k.wys].every(Number.isFinite)) {
+      proporcjeKadru = Number(k.proporcje) || 0;
+      for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
+      kadr = poprawKadr({ x: k.x, y: k.y, szer: k.szer, wys: k.wys });
+      kadrowanie = false;
+      ulozKadr();
+    }
+    delete p.kadr;
+  }
+  if (przywrocono && !Object.keys(p).length && dlugosc) {
+    przywrocono = false;
+    dymek("Przywrócono zmiany z ostatniej edycji tego klipu");
+  }
+}
+
+// Zmiany otwartego klipu; null = nic nie zmieniono
+function biezaceEdycje() {
+  const e = {
+    zakres: dlugosc ? (przyciete() ? [zakres.start, zakres.koniec] : null) : zapamietaneZakres && [zapamietaneZakres.start, zapamietaneZakres.koniec],
+    glosnosci: glosnosciZmienione() ? glosnosci() : null,
+    kadr: kadr && { x: kadr.x, y: kadr.y, szer: kadr.szer, wys: kadr.wys, proporcje: proporcjeKadru },
+    format: animacja() ? formatZapisu : null,
+    mb: rozmiarDocelowy,
+    zachowaj: $("zachowaj").checked || null,
+    // To, co jeszcze czeka na wczytanie klipu, zostaje takie, jak było zapamiętane
+    ...doPrzywrocenia,
+  };
+  for (const k of Object.keys(e)) if (e[k] === null || e[k] === undefined) delete e[k];
+  return Object.keys(e).length ? e : null;
+}
+
+function zapamietajEdycje() {
+  clearTimeout(zapisEdycji);
+  zapisEdycji = null;
+  if (!odtwarzany || edytowany !== odtwarzany.sciezka) return;
+  const e = czytajPamiecEdycji();
+  const zmiany = biezaceEdycje();
+  if (zmiany) e[edytowany] = { ...zmiany, plik: odtwarzany.rozmiar, czas: Date.now() };
+  else if (!(edytowany in e)) return;
+  else delete e[edytowany];
+  piszPamiecEdycji(e);
+}
+
+// Przy przeciąganiu uchwytów i linii głośności zapis idzie raz, po chwili spokoju
+function zapamietajEdycjeZaChwile() {
+  if (!edytowany) return;
+  clearTimeout(zapisEdycji);
+  zapisEdycji = setTimeout(zapamietajEdycje, 400);
+}
+
+// Klip zastąpiony nową wersją albo usunięty: jego zmiany już nie pasują
+function zapomnijEdycje(sciezka, przestanZapisywac = true) {
+  if (przestanZapisywac && edytowany === sciezka) {
+    clearTimeout(zapisEdycji);
+    zapisEdycji = null;
+    edytowany = null;
+  }
+  const e = czytajPamiecEdycji();
+  if (!(sciezka in e)) return;
+  delete e[sciezka];
+  piszPamiecEdycji(e);
+}
+
+// Zamknięcie Clipeona z otwartym edytorem też zapamiętuje zmiany
+window.addEventListener("pagehide", zapamietajEdycje);
+window.addEventListener("beforeunload", zapamietajEdycje);
 
 // ---------- Edytor: przewijanie strzałkami i o klatkę ----------
 
@@ -1670,6 +1835,8 @@ $("eksportuj").addEventListener("click", async () => {
   try {
     const nowy = await eksportujTeraz(klip, zlecenie);
     if (zlecenie.zastap) {
+      // Zmiany są już w pliku — przy następnym otwarciu klip zaczyna od zera
+      zapomnijEdycje(klip.sciezka);
       odtworz(nowy);
       dymek("Zapisano. Oryginał jest w Koszu");
     } else ostatniEksport = { klucz: klip.sciezka + JSON.stringify(zlecenie), sciezka: nowy.sciezka };
@@ -1747,6 +1914,7 @@ async function usun(klip) {
   if (odtwarzany && odtwarzany.sciezka === klip.sciezka) zamknijOdtwarzacz();
   try {
     await invoke("usun_klip", { sciezka: klip.sciezka });
+    zapomnijEdycje(klip.sciezka);
     dymek("Klip przeniesiony do Kosza");
     wczytajKlipy();
   } catch (e) {

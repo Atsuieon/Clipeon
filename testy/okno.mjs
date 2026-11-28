@@ -675,7 +675,14 @@ sprawdz(await strona.isVisible("#tlo"), "włączenie „Animowane tło” nie pr
 // ---------- Edytor ----------
 await strona.click('[data-zakladka="klipy"]');
 const klip = { sciezka: new URL("klip.webm", import.meta.url).href, nazwa: "klip.webm", rozmiar: 50e6, czas_ms: Date.now(), pulpit: false };
-await strona.evaluate((k) => odtworz(k), klip);
+// Edytor pamięta zmiany każdego klipu (1.5.6) — testy niżej zaczynają od czystego klipu
+const otworzOdNowa = (k) =>
+  strona.evaluate((k) => {
+    if (odtwarzany) zamknijOdtwarzacz();
+    zapomnijEdycje(k.sciezka);
+    odtworz(k);
+  }, k);
+await otworzOdNowa(klip);
 await strona.waitForFunction(() => dlugosc > 19 && dzwiek.sciezki.length === 2, null, { timeout: 5000 }).catch(() => {});
 const v = (w) => strona.evaluate(w);
 sprawdz((await v(() => Math.round(dlugosc))) === 20, "podgląd nie wczytał klipu");
@@ -826,7 +833,7 @@ await strona.click("#eksportuj");
 await strona.waitForTimeout(200);
 let zl = await v(() => window.__zlecenia?.at(-1));
 sprawdz(zl?.zastap === true && zl?.format === "mp4", `domyślny zapis nie zastępuje oryginału: ${JSON.stringify(zl)}`);
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForFunction(() => dlugosc > 19, null, { timeout: 5000 }).catch(() => {});
 // Ten sam klip otwarty drugi raz: długość jest znana od razu, ale wczytanie pliku zeruje zaznaczenie — czekamy na nie
 await strona.waitForTimeout(500);
@@ -936,7 +943,7 @@ await v(() => zamknijOdtwarzacz());
 sprawdz(await v(() => dzwiek.sciezki.length === 0 && !$("wideo").muted), "zamknięcie podglądu nie sprząta dźwięku na żywo");
 
 // Kopiuj: plik klipu idzie do schowka (Ctrl+V w Discordzie)
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForTimeout(300);
 await strona.click("#odtw-kopiuj");
 await strona.waitForTimeout(100);
@@ -945,7 +952,7 @@ sprawdz((await v(() => window.__skopiowane)) === klip.sciezka, "„Kopiuj” nie
 // Klip z dźwiękiem gry osobno: Gra / Discord i reszta / Mikrofon, każdą wycisza się osobno
 await v(() => zamknijOdtwarzacz());
 await v(() => (window.__info = { sciezki_audio: 4, nazwy_sciezek: ["Wszystko razem", "Gra", "Discord i reszta", "Mikrofon"] }));
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForFunction(() => dzwiek.sciezki.length === 3, null, { timeout: 5000 }).catch(() => {});
 const nazwy = await strona.locator("#sciezki-dzwieku .sciezka-opis span").allTextContents();
 sprawdz(nazwy.join("|") === "Gra|Discord i reszta|Mikrofon", `złe ścieżki przy trzech źródłach: ${nazwy}`);
@@ -959,7 +966,7 @@ sprawdz(JSON.stringify(zl?.glosnosci) === "[1,0,1]", `zlecenie bez Discorda: ${J
 // Starszy plik bez nazw ścieżek dostaje domyślne
 await v(() => zamknijOdtwarzacz());
 await v(() => (window.__info = { sciezki_audio: 4, nazwy_sciezek: [] }));
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForTimeout(300);
 const domyslne = await strona.locator("#sciezki-dzwieku .sciezka-opis span").allTextContents();
 sprawdz(domyslne.join("|") === "Gra|Discord i reszta|Mikrofon", `domyślne nazwy ścieżek: ${domyslne}`);
@@ -967,7 +974,7 @@ await v(() => zamknijOdtwarzacz());
 
 // Znaczniki filmu: kreski na osi, kliknięcie skacze, [ i ] do poprzedniego / następnego
 await v(() => (window.__info = { znaczniki: [5, 12.5] }));
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForFunction(() => document.querySelectorAll("#os .os-znacznik").length === 2, null, { timeout: 3000 }).catch(() => {});
 sprawdz((await strona.locator("#os .os-znacznik").count()) === 2, "nie ma dwóch znaczników na osi czasu");
 await strona.locator("#os .os-znacznik").nth(1).click();
@@ -982,7 +989,7 @@ await zrzut("7-znaczniki");
 await v(() => zamknijOdtwarzacz());
 await v(() => (window.__info = {}));
 // Klip bez znaczników nie ma kresek (stare kreski znikają)
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForTimeout(300);
 sprawdz((await strona.locator("#os .os-znacznik").count()) === 0, "kreski znaczników zostały po poprzednim filmie");
 await v(() => zamknijOdtwarzacz());
@@ -991,7 +998,7 @@ sprawdz((await v(() => $("skrot-znacznika").dataset.wartosc)) === "Alt+F8", "w u
 // Okienko edytora nie mruga paskiem przewijania (1.5.4). Przy niektórych wysokościach okna pasek pojawiał się
 // i znikał w kółko: z paskiem węższe wideo mieści się bez przewijania, bez paska szersze już nie — a całe
 // okienko skakało w bok o szerokość paska. Szukamy wysokości na granicy przewijania i patrzymy przez 12 klatek.
-await strona.evaluate((k) => odtworz(k), klip);
+await otworzOdNowa(klip);
 await strona.waitForTimeout(300);
 await strona.click('[data-format="webp"]');
 const mruga = [];
@@ -1015,6 +1022,94 @@ for (const [szer, od, doo] of [[1860, 1040, 1090], [1200, 996, 1046], [960, 860,
 sprawdz(mruga.length === 0, `okienko edytora mruga paskiem przewijania i skacze w bok: ${mruga.join(", ")}`);
 await v(() => zamknijOdtwarzacz());
 await strona.setViewportSize({ width: 1200, height: 800 });
+
+// Zmiany klipu zostają po wyjściu z edytora i wracają przy następnym otwarciu tego klipu (1.5.6)
+const zapamietane = () => v(() => JSON.parse(localStorage.getItem("clipeon.edycje") || "{}"));
+const czekajNaKlip = () => strona.waitForFunction(() => dlugosc > 19 && dzwiek.sciezki.length === 2 && infoKlipu !== INFO_DOMYSLNE, null, { timeout: 5000 }).catch(() => {});
+await otworzOdNowa(klip);
+await czekajNaKlip();
+await strona.waitForTimeout(300);
+await v(() => {
+  przesun("start", 3);
+  przesun("koniec", 9);
+  ustawGlosnosc(sciezkiGlosu[1], 0);
+  ustawGlosnosc(sciezkiGlosu[0], 1.5);
+});
+await strona.keyboard.press("c");
+await strona.click('[data-proporcje="0.5625"]');
+await strona.click('#rozmiary .segment:has-text("10 MB")');
+await strona.click("#zachowaj-wiersz");
+const kadrPrzed = await v(() => ({ ...kadr }));
+await v(() => zamknijOdtwarzacz());
+let pamiec = (await zapamietane())[klip.sciezka];
+sprawdz(pamiec && pamiec.plik === klip.rozmiar && pamiec.zakres?.length === 2 && JSON.stringify(pamiec.glosnosci) === "[1.5,0]" && pamiec.mb === 10 && pamiec.zachowaj === true && pamiec.kadr?.proporcje === 0.5625,
+  `zmiany klipu nie są zapamiętane po wyjściu z edytora: ${JSON.stringify(pamiec)}`);
+await strona.evaluate((k) => odtworz(k), klip);
+await czekajNaKlip();
+await strona.waitForTimeout(500);
+const wrocilo = await v(() => ({ zakres: { ...zakres }, g: glosnosci(), kadr: kadr && { ...kadr }, proporcjeKadru, rozmiarDocelowy, zachowaj: $("zachowaj").checked, t: $("wideo").currentTime }));
+sprawdz(Math.abs(wrocilo.zakres.start - 3) < 0.01 && Math.abs(wrocilo.zakres.koniec - 9) < 0.01, `zaznaczenie nie wraca: ${JSON.stringify(wrocilo.zakres)}`);
+sprawdz(wrocilo.t >= 2.99 && wrocilo.t <= 9, `odtwarzanie nie zaczyna się w zaznaczeniu: ${wrocilo.t}`);
+sprawdz(JSON.stringify(wrocilo.g) === "[1.5,0]", `głośności ścieżek nie wracają: ${JSON.stringify(wrocilo.g)}`);
+sprawdz(wrocilo.kadr && Math.abs(wrocilo.kadr.x - kadrPrzed.x) < 0.01 && Math.abs(wrocilo.kadr.szer - kadrPrzed.szer) < 0.01 && wrocilo.proporcjeKadru === 0.5625, `kadr nie wraca: ${JSON.stringify([kadrPrzed, wrocilo.kadr])}`);
+sprawdz(wrocilo.rozmiarDocelowy === 10 && wrocilo.zachowaj, `rozmiar albo „Zachowaj oryginał” nie wracają: ${JSON.stringify(wrocilo)}`);
+sprawdz((await strona.textContent("#eksportuj")) === "Zapisz jako 10 MB", `przycisk zapisu po przywróceniu: „${await strona.textContent("#eksportuj")}”`);
+sprawdz(await strona.isVisible(".sciezka.wyciszona"), "wyciszona ścieżka nie jest pokazana jako wyciszona po przywróceniu");
+const wzmocnieniaPo = await v(() => dzwiek.sciezki.map((s) => Math.round(s.g.gain.value * 100) / 100));
+sprawdz(JSON.stringify(wzmocnieniaPo) === "[1.5,0]", `przywrócona głośność nie gra na żywo: ${JSON.stringify(wzmocnieniaPo)}`);
+await zrzut("8-przywrocone-zmiany");
+// Cofnięcie wszystkich zmian = klip znika z pamięci
+await v(() => {
+  zakres = { start: 0, koniec: dlugosc };
+  sciezkiGlosu.forEach((s) => ustawGlosnosc(s, 1));
+  kadr = null;
+  rozmiarDocelowy = null;
+  $("zachowaj").checked = false;
+  odswiezEdytor();
+  zamknijOdtwarzacz();
+});
+sprawdz(!(klip.sciezka in (await zapamietane())), "klip bez zmian dalej jest w pamięci edycji");
+// GIF z zaznaczeniem też wraca
+await otworzOdNowa(klip);
+await czekajNaKlip();
+await strona.waitForTimeout(300);
+await strona.click('[data-format="gif"]');
+await v(() => przesun("koniec", zakres.start + 5));
+await v(() => zamknijOdtwarzacz());
+await strona.evaluate((k) => odtworz(k), klip);
+await czekajNaKlip();
+await strona.waitForTimeout(500);
+const gif = await v(() => ({ formatZapisu, dl: zakres.koniec - zakres.start }));
+sprawdz(gif.formatZapisu === "gif" && Math.abs(gif.dl - 5) < 0.01, `GIF nie wraca po ponownym otwarciu: ${JSON.stringify(gif)}`);
+await v(() => zamknijOdtwarzacz());
+// Inny plik pod tą samą nazwą (inny rozmiar) zaczyna od zera, a stare zmiany są zapominane
+await strona.evaluate((k) => odtworz(k), { ...klip, rozmiar: 49e6 });
+await czekajNaKlip();
+await strona.waitForTimeout(300);
+sprawdz(await v(() => formatZapisu === "mp4" && !przyciete() && !kadr), "zmiany wracają do innego pliku pod tą samą nazwą");
+await v(() => zamknijOdtwarzacz());
+sprawdz(!(klip.sciezka in (await zapamietane())), "zmiany innego pliku pod tą samą nazwą nie są zapominane");
+// Po „Zastąp oryginał” zmiany są już w pliku — przy następnym otwarciu klip zaczyna od zera
+await otworzOdNowa(klip);
+await czekajNaKlip();
+await strona.waitForTimeout(300);
+await v(() => przesun("koniec", 12));
+await strona.click("#eksportuj");
+await strona.waitForTimeout(300);
+sprawdz((await v(() => window.__zlecenia?.at(-1)?.zastap)) === true, "zapis nie zastąpił oryginału");
+await v(() => zamknijOdtwarzacz());
+sprawdz(!(klip.sciezka in (await zapamietane())), "zmiany zostają w pamięci po zastąpieniu oryginału");
+// Usunięcie klipu zapomina jego zmiany
+await otworzOdNowa(klip);
+await czekajNaKlip();
+await v(() => przesun("start", 4));
+await v(() => zamknijOdtwarzacz());
+sprawdz(klip.sciezka in (await zapamietane()), "przycięcie nie jest zapamiętane");
+await v(() => (window.__odpowiedz = true));
+await strona.evaluate((k) => usun(k), klip);
+await strona.waitForTimeout(100);
+await v(() => (window.__odpowiedz = false));
+sprawdz(!(klip.sciezka in (await zapamietane())), "usunięcie klipu nie zapomina jego zmian");
 
 
 // Pasek górny mieści się przy każdej szerokości w jednym rzędzie (bez nachodzenia), także z widocznym

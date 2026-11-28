@@ -1,5 +1,12 @@
 # Zmiany
 
+## 1.5.6
+
+- **Edytor pamięta zmiany każdego klipu.** Gdy przytniesz klip, zmienisz głośność ścieżek (Gra, Discord i reszta, Mikrofon), wykadrujesz go, wybierzesz GIF / WebP, rozmiar albo „Zachowaj oryginał” i wyjdziesz z edytora bez zapisywania, to przy następnym otwarciu tego samego klipu wszystko wraca tak, jak było — a odtwarzanie zaczyna się od zaznaczonego fragmentu. Dymek mówi wtedy „Przywrócono zmiany z ostatniej edycji tego klipu”.
+- Każdy klip ma swoje zmiany; inne klipy otwierają się jak zawsze, bez zmian. Zmiany przetrwają też zamknięcie Clipeona.
+- Po „Zapisz” z zastąpieniem oryginału zmiany są już w pliku, więc klip otwiera się potem od zera. Usunięty klip jest zapominany, a gdy pod tą samą nazwą pojawi się inny plik, stare zmiany do niego nie wracają.
+- Przełącznik „Zachowaj oryginał” od razu zmienia napis pod przyciskiem zapisu (wcześniej „Nowa wersja zastąpi oryginał” zostawało do następnej zmiany).
+
 ## 1.5.5
 
 - **Clipeon wykrywa czarny obraz w nagraniu.** Po starcie komputera Windows potrafił oddawać Clipeonowi same czarne klatki — enkoder pracował normalnie, więc Clipeon nic nie zgłaszał, a wszystkie klipy przez kilka godzin wychodziły czarne. Teraz Clipeon dwa razy na sekundę sprawdza, czy nagrywany obraz nie jest całkiem czarny. W grach czarny ekran bywa prawdziwy, więc po 10 s czerni Clipeon tylko ostrzega (dymek z dźwiękiem i żółty pasek „Nagranie jest czarne” w oknie). Po 20 s uruchamia przechwytywanie od nowa, a gdy dalej jest czarno, po kolejnych 10 s przechodzi na drugą metodę nagrywania (Desktop Duplication zamiast Windows Graphics Capture albo odwrotnie). Gdy obraz wróci, ostrzeżenie znika samo.
