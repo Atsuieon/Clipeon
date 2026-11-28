@@ -564,7 +564,8 @@ async function wczytajKlipy() {
     karta.innerHTML = `
       <div class="obraz"><img alt=""><span class="dlugosc" hidden></span><span class="graj">${ikona("graj")}</span>
         <span class="zaznacz" role="checkbox" aria-checked="false" aria-label="Zaznacz" tabindex="-1">${ikona("ptaszek")}</span>
-        ${klip.pulpit ? '<span class="znaczek" title="Nagrane w trybie pulpitu">Pulpit</span>' : ""}</div>
+        ${klip.pulpit ? '<span class="znaczek" title="Nagrane w trybie pulpitu">Pulpit</span>' : ""}
+        <span class="znaczek-zmian" hidden></span></div>
       <div class="opis"><h3></h3><p class="pomoc"></p></div>`;
     karta.querySelector("h3").textContent = formatData(klip.czas_ms);
     karta.querySelector(".pomoc").textContent = `${formatMB(klip.rozmiar)} · ${klip.nazwa}`;
@@ -586,6 +587,7 @@ async function wczytajKlipy() {
     siatka.append(karta);
     pobierzMiniature(klip, karta);
   }
+  odswiezZnaczkiZmian();
   odswiezZaznaczenie();
 }
 
@@ -772,6 +774,7 @@ let zapisEdycji = null;
 
 function odtworz(klip) {
   zapamietajEdycje(); // zmiany poprzednio otwartego klipu
+  zamknijMenuZapisu();
   odtwarzany = klip;
   $("odtw-tytul").textContent = formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
@@ -807,6 +810,8 @@ function zamknijOdtwarzacz() {
   if (wPelnym()) document.exitFullscreen().catch(() => {});
   zapamietajEdycje();
   edytowany = null;
+  zamknijMenuZapisu();
+  odswiezZnaczkiZmian();
   const v = $("wideo");
   v.pause();
   v.removeAttribute("src");
@@ -939,8 +944,9 @@ function odswiezEdytor() {
   webp.disabled = !infoKlipu.webp;
   if (!infoKlipu.webp) webp.title = "Ten ffmpeg nie umie zapisać WebP";
   $("format-uwaga").textContent = animacja() ? `Zapętlony, bez dźwięku, najwyżej ${ANIMACJA_MAX} s` : "";
-  $("kadr-grupa").hidden = !kadrowanie && !kadr;
   $("kadruj").setAttribute("aria-pressed", kadrowanie);
+  for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
+  $("kadr-usun").disabled = !kadr;
 
   // Rozmiary większe od (przyciętego) oryginału nie mają sensu; GIF / WebP: bez limitu albo do 10 MB
   const szacunek = animacja() ? Infinity : odtwarzany ? odtwarzany.rozmiar * (dlugosc ? dl / dlugosc : 1) : 0;
@@ -958,6 +964,7 @@ function odswiezEdytor() {
     }
     b.addEventListener("click", () => {
       rozmiarDocelowy = mb;
+      zamknijMenuZapisu();
       odswiezEdytor();
     });
     kontener.append(b);
@@ -965,6 +972,7 @@ function odswiezEdytor() {
 
   // Zmieniona wersja MP4 zastępuje oryginał, chyba że zaznaczono „Zachowaj oryginał”
   $("zachowaj-wiersz").hidden = !zmiany() || animacja();
+  odswiezPasekEdytora();
 
   const b = $("eksportuj");
   const zaDlugi = animacja() && dl > ANIMACJA_MAX + 0.05;
@@ -980,7 +988,7 @@ function odswiezEdytor() {
     $("eksport-info").textContent = zaDlugi
       ? `${formatZapisu.toUpperCase()} może mieć najwyżej ${ANIMACJA_MAX} s — przytnij zaznaczenie`
       : b.disabled
-        ? "Przytnij klip, wykadruj, wybierz rozmiar albo zmień dźwięk, żeby zapisać nową wersję."
+        ? "Zmień coś w klipie, żeby zapisać nową wersję."
         : !animacja() && !$("zachowaj").checked
           ? "Nowa wersja zastąpi oryginał (oryginał trafi do Kosza)."
           : "";
@@ -1295,6 +1303,92 @@ function biezaceZlecenie() {
   };
 }
 
+// ---------- Edytor: pasek zapisu (układ B, 1.5.6) ----------
+// Pasek przyklejony do dołu okienka: Format / Rozmiar / Kadr / Opcje rozwijają się w górę, obok
+// „Cofnij zmiany” i „Zapisz”. Same wybory (#formaty, #rozmiary, #proporcje, przełączniki) są te same co
+// wcześniej, tylko siedzą w rozwijanych menu — przyciski paska pokazują, co jest wybrane.
+
+const NAZWY_PROPORCJI = { 0: "Dowolny", 1.7777778: "16:9", 0.5625: "9:16", 1: "1:1" };
+
+function napisWybieracza(nazwa, wartosc) {
+  const n = document.createElement("span");
+  n.className = "wybieracz-nazwa";
+  n.textContent = nazwa;
+  const w = document.createElement("span");
+  w.className = "wybieracz-wartosc";
+  w.textContent = wartosc;
+  return [n, w];
+}
+
+function ustawWybieracz(id, nazwa, wartosc) {
+  const b = $(id);
+  // Bez przebudowy, gdy nic się nie zmieniło (odswiezEdytor biegnie przy każdym ruchu uchwytu)
+  if (b.dataset.napis === `${nazwa}|${wartosc}`) return;
+  b.dataset.napis = `${nazwa}|${wartosc}`;
+  b.replaceChildren(...napisWybieracza(nazwa, wartosc));
+  b.insertAdjacentHTML("beforeend", ikona("strzalka"));
+}
+
+function odswiezPasekEdytora() {
+  ustawWybieracz("wybierz-format", "Format", formatZapisu.toUpperCase());
+  ustawWybieracz("wybierz-rozmiar", "Rozmiar", rozmiarDocelowy === null ? (animacja() ? "Bez limitu" : "Bez zmian") : `${rozmiarDocelowy} MB`);
+  ustawWybieracz("wybierz-kadr", "Kadr", kadr ? NAZWY_PROPORCJI[proporcjeKadru] || "Dowolny" : "Brak");
+  ustawWybieracz("wybierz-opcje", "Opcje", "");
+  // GIF / WebP nie mają dźwięku ani „Dokładnego cięcia” — gdy w menu nic nie zostaje, nie ma też przycisku
+  const dokladnie = !$("dokladnie-wiersz").hidden && !animacja();
+  $("opcje-rozwijane").hidden = !dokladnie && $("zachowaj-wiersz").hidden;
+  if ($("opcje-rozwijane").hidden && !$("menu-opcje").hidden) zamknijMenuZapisu();
+  for (const id of ["wybierz-format", "wybierz-rozmiar", "wybierz-kadr", "wybierz-opcje"]) $(id).disabled = eksportTrwa;
+  $("cofnij-edycje").disabled = eksportTrwa || (!zmiany() && !$("zachowaj").checked);
+}
+
+const menuZapisuOtwarte = () => [...document.querySelectorAll(".menu-zapisu")].some((m) => !m.hidden);
+
+function zamknijMenuZapisu() {
+  for (const m of document.querySelectorAll(".menu-zapisu")) m.hidden = true;
+  for (const b of document.querySelectorAll(".wybieracz")) b.setAttribute("aria-expanded", "false");
+}
+
+for (const b of document.querySelectorAll(".wybieracz")) {
+  b.addEventListener("click", () => {
+    const menu = document.getElementById(b.getAttribute("aria-controls"));
+    const otworz = menu.hidden;
+    zamknijMenuZapisu();
+    if (!otworz || eksportTrwa) return;
+    menu.hidden = false;
+    b.setAttribute("aria-expanded", "true");
+  });
+}
+// Kliknięcie gdziekolwiek poza menu je zamyka (Esc też — patrz obsługa klawiszy)
+document.addEventListener("pointerdown", (e) => {
+  if (!e.target.closest(".rozwijane")) zamknijMenuZapisu();
+});
+
+// Napis obok „Zapisz” ma najwyżej dwie linie — cały tekst (np. dłuższy błąd) jest w podpowiedzi po najechaniu
+new MutationObserver(() => {
+  const el = $("eksport-info");
+  if (el.title !== el.textContent) el.title = el.textContent;
+}).observe($("eksport-info"), { childList: true, characterData: true, subtree: true });
+
+$("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij zmiany");
+$("cofnij-edycje").addEventListener("click", () => {
+  if (eksportTrwa) return;
+  zamknijMenuZapisu();
+  zakres = { start: 0, koniec: dlugosc };
+  for (const s of sciezkiGlosu) {
+    s.glosnosc = 1;
+    s.przed = 1;
+  }
+  kadr = null;
+  kadrowanie = false;
+  formatZapisu = "mp4";
+  rozmiarDocelowy = null;
+  $("zachowaj").checked = false;
+  odswiezSciezki();
+  ulozKadr();
+  odswiezEdytor();
+});
+
 // ---------- Edytor: zapamiętane zmiany każdego klipu ----------
 // Po wyjściu z edytora zmiany klipu (zaznaczenie, głośność ścieżek, kadr z proporcjami, format, rozmiar,
 // „Zachowaj oryginał”) zostają zapamiętane i wracają, gdy otworzysz ten sam klip jeszcze raz.
@@ -1423,6 +1517,25 @@ function zapamietajEdycjeZaChwile() {
   zapisEdycji = setTimeout(zapamietajEdycje, 400);
 }
 
+// Znaczek „Niezapisane zmiany” na kafelkach biblioteki: klip ma zapamiętane zmiany z edytora
+// (z długością zaznaczenia, gdy klip jest przycięty)
+function odswiezZnaczkiZmian() {
+  const pamiec = czytajPamiecEdycji();
+  const rozmiary = new Map(kolejnosc.map((k) => [k.sciezka, k.rozmiar]));
+  for (const karta of document.querySelectorAll("#siatka .karta.klip")) {
+    const zn = karta.querySelector(".znaczek-zmian");
+    if (!zn) continue;
+    const zapis = pamiec[karta.dataset.sciezka];
+    const jest = !!zapis && zapis.plik === rozmiary.get(karta.dataset.sciezka);
+    zn.hidden = !jest;
+    if (!jest) continue;
+    const z = Array.isArray(zapis.zakres) ? zapis.zakres : null;
+    const dl = z ? Math.max(Math.round(z[1] - z[0]), 1) : 0;
+    zn.textContent = dl ? `Niezapisane zmiany · ${dl} s` : "Niezapisane zmiany";
+    zn.title = "Edytor pamięta Twoje zmiany tego klipu — otwórz go, żeby je zapisać albo cofnąć";
+  }
+}
+
 // Klip zastąpiony nową wersją albo usunięty: jego zmiany już nie pasują
 function zapomnijEdycje(sciezka, przestanZapisywac = true) {
   if (przestanZapisywac && edytowany === sciezka) {
@@ -1517,6 +1630,7 @@ for (const b of $("formaty").children) {
       v.currentTime = zakres.start;
       dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
     }
+    zamknijMenuZapisu();
     odswiezEdytor();
   });
 }
@@ -1597,6 +1711,7 @@ function przelaczKadrowanie() {
 $("kadruj").innerHTML = ikona("kadr");
 $("kadruj").addEventListener("click", przelaczKadrowanie);
 $("kadr-usun").addEventListener("click", () => {
+  zamknijMenuZapisu();
   kadr = null;
   kadrowanie = false;
   ulozKadr();
@@ -1606,6 +1721,13 @@ for (const b of $("proporcje").children) {
   b.addEventListener("click", () => {
     proporcjeKadru = Number(b.dataset.proporcje);
     for (const x of $("proporcje").children) x.classList.toggle("wybrany", x === b);
+    zamknijMenuZapisu();
+    // Wybór proporcji w menu „Kadr” bez ramki = zacznij kadrować w tych proporcjach
+    if (!kadr) return przelaczKadrowanie();
+    if (!kadrowanie && !wPelnym()) {
+      kadrowanie = true;
+      $("wideo").pause();
+    }
     if (kadr) {
       // Nowe proporcje wokół środka obecnego kadru
       const sx = kadr.x + kadr.szer / 2, sy = kadr.y + kadr.wys / 2;
@@ -1799,6 +1921,7 @@ let ostatniEksport = null;
 // Zapisuje wersję według zlecenia (z paskiem postępu); zwraca nowy klip albo rzuca błąd
 async function eksportujTeraz(klip, zlecenie) {
   $("wideo").pause();
+  zamknijMenuZapisu();
   eksportTrwa = true;
   $("postep").hidden = false;
   $("postep-pasek").style.width = "0%";
@@ -1981,6 +2104,10 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (nasluchSkrotu) return;
+  if (e.key === "Escape" && menuZapisuOtwarte()) {
+    zamknijMenuZapisu();
+    return;
+  }
   if (e.key === "Escape") {
     ukryjMenu();
     // Pełny ekran zamyka się sam (Esc należy do przeglądarki) — nakładkę zostawiamy otwartą

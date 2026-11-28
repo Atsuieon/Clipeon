@@ -201,7 +201,7 @@ window.SLOWNIK_EN = {
   "Zapisz wykadrowany": "Save cropped",
   "Zapisz przycięty": "Save trimmed",
   "Zapisz z nową głośnością": "Save with new volume",
-  "Przytnij klip, wykadruj, wybierz rozmiar albo zmień dźwięk, żeby zapisać nową wersję.": "Trim, crop, pick a size or change the audio to save a new version.",
+  "Zmień coś w klipie, żeby zapisać nową wersję.": "Change something in the clip to save a new version.",
   "Nowa wersja zastąpi oryginał (oryginał trafi do Kosza).": "The new version will replace the original (the original goes to the Recycle Bin).",
   "Mikrofon": "Microphone",
   "Discord i reszta": "Discord and the rest",
@@ -216,6 +216,15 @@ window.SLOWNIK_EN = {
   "Zapisuję…": "Saving…",
   "Zapisano. Oryginał jest w Koszu": "Saved. The original is in the Recycle Bin",
   "Przywrócono zmiany z ostatniej edycji tego klipu": "Restored your last edits to this clip",
+  "Rozmiar": "Size",
+  "Opcje": "Options",
+  "Brak": "None",
+  "Cofnij zmiany": "Undo changes",
+  "Niezapisane zmiany": "Unsaved changes",
+  "Edytor pamięta Twoje zmiany tego klipu — otwórz go, żeby je zapisać albo cofnąć": "The editor remembers your changes to this clip — open it to save or undo them",
+  "Początek zaznaczenia w miejscu odtwarzania": "Start the selection at the playhead",
+  "Koniec zaznaczenia w miejscu odtwarzania": "End the selection at the playhead",
+  "Przywraca cały klip, głośność 100%, bez kadru, MP4 bez zmiany rozmiaru": "Back to the whole clip, 100% volume, no crop, MP4 at the original size",
   "Przygotowuję plik do przeciągnięcia…": "Preparing the file for dragging…",
   "Skopiowano — wklej Ctrl+V w Discordzie": "Copied — paste with Ctrl+V in Discord",
   "Klip przeniesiony do Kosza": "Clip moved to the Recycle Bin",
@@ -351,6 +360,10 @@ window.SLOWNIK_EN = {
   "Te trzy powtórzenia za bardzo się różnią (może coś przerwało). Spróbuj jeszcze raz, w ciszy.": "These three takes differ too much (maybe something interrupted). Try again somewhere quiet."
  },
  "wzory": [
+  [
+   "^Niezapisane zmiany · (\\d+) s$",
+   "Unsaved changes · $1 s"
+  ],
   [
    "^Powiedz teraz swoją frazę \\((\\d) z 3\\)…$",
    "Say your phrase now ($1 of 3)…"

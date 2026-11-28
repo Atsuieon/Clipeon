@@ -2,6 +2,11 @@
 
 ## 1.5.6
 
+- **Nowy układ edytora: „Zapisz” widać zawsze.** Na dole okienka jest pasek przyklejony do krawędzi: Format, Rozmiar, Kadr i Opcje (Dokładne cięcie, Zachowaj oryginał) rozwijają się z niego w górę, a obok są „Cofnij zmiany” i „Zapisz”. Wcześniej przy wielu rozmiarach okna format, rozmiar i przycisk zapisu były pod dołem okienka i trzeba było je przewijać. Obraz zajmuje teraz całą resztę wysokości okienka.
+- „Początek tutaj”, „Koniec tutaj” i „Cały klip” stoją obok czasu, a oś czasu ma własny rząd, wyrównany z wykresami ścieżek dźwięku.
+- **Cofnij zmiany**: jednym kliknięciem wraca cały klip, głośność 100%, bez kadru, MP4 bez zmiany rozmiaru.
+- Kadr da się zacząć z menu „Kadr”: wybór proporcji (Dowolny, 16:9, 9:16, 1:1) od razu pokazuje ramkę.
+- **Znaczek „Niezapisane zmiany” na kafelkach w bibliotece**: od razu widać, które klipy mają zapamiętane zmiany z edytora (z długością zaznaczenia, np. „· 9 s”).
 - **Edytor pamięta zmiany każdego klipu.** Gdy przytniesz klip, zmienisz głośność ścieżek (Gra, Discord i reszta, Mikrofon), wykadrujesz go, wybierzesz GIF / WebP, rozmiar albo „Zachowaj oryginał” i wyjdziesz z edytora bez zapisywania, to przy następnym otwarciu tego samego klipu wszystko wraca tak, jak było — a odtwarzanie zaczyna się od zaznaczonego fragmentu. Dymek mówi wtedy „Przywrócono zmiany z ostatniej edycji tego klipu”.
 - Każdy klip ma swoje zmiany; inne klipy otwierają się jak zawsze, bez zmian. Zmiany przetrwają też zamknięcie Clipeona.
 - Po „Zapisz” z zastąpieniem oryginału zmiany są już w pliku, więc klip otwiera się potem od zera. Usunięty klip jest zapominany, a gdy pod tą samą nazwą pojawi się inny plik, stare zmiany do niego nie wracają.
