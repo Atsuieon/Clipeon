@@ -1040,7 +1040,9 @@ await strona.setViewportSize({ width: 1200, height: 800 });
 
 // Zmiany klipu zostają po wyjściu z edytora i wracają przy następnym otwarciu tego klipu (1.5.6)
 const zapamietane = () => v(() => JSON.parse(localStorage.getItem("clipeon.edycje") || "{}"));
-const czekajNaKlip = () => strona.waitForFunction(() => dlugosc > 19 && dzwiek.sciezki.length === 2 && infoKlipu !== INFO_DOMYSLNE, null, { timeout: 5000 }).catch(() => {});
+// Długość bywa znana z opisu pliku (info_klipu), zanim odtwarzacz wczyta plik — a wczytanie ustawia zaznaczenie od nowa,
+// więc czekamy też na odtwarzacz (readyState ≥ 1), inaczej na wolnym CI przycięcie znikało
+const czekajNaKlip = () => strona.waitForFunction(() => dlugosc > 19 && $("wideo").readyState >= 1 && dzwiek.sciezki.length === 2 && infoKlipu !== INFO_DOMYSLNE, null, { timeout: 5000 }).catch(() => {});
 await otworzOdNowa(klip);
 await czekajNaKlip();
 await strona.waitForTimeout(300);
