@@ -376,6 +376,11 @@ fn opis_z_zasobow(sciezka: &str) -> Option<String> {
 /// Ikona programu z pliku .exe jako PNG `rozmiar`×`rozmiar` (do biblioteki klipów). None, gdy plik
 /// nie ma ikony albo Windows jej nie dał.
 pub fn ikona_png(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
+    ikona_rgba(sciezka, rozmiar).map(|rgba| crate::png::zakoduj(&rgba, rozmiar, rozmiar))
+}
+
+/// Piksele ikony programu (RGBA, wiersze od góry).
+fn ikona_rgba(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HBITMAP, HDC, ReleaseDC,
     };
@@ -429,7 +434,7 @@ pub fn ikona_png(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
             for p in bgra.chunks_mut(4) {
                 p.swap(0, 2);
             }
-            Some(crate::png::zakoduj(&bgra, rozmiar, rozmiar))
+            Some(bgra)
         });
         if !info.hbmColor.is_invalid() {
             let _ = DeleteObject(info.hbmColor.into());
@@ -460,7 +465,23 @@ fn na_monitorze(okno: HWND, monitor: &str) -> bool {
 
 #[cfg(test)]
 mod testy {
-    use super::{POMIJANE, glowny, mozliwa_gra, ten_sam};
+    use super::{POMIJANE, glowny, ikona_png, ikona_rgba, mozliwa_gra, ten_sam};
+
+    #[test]
+    fn ikona_z_pliku_exe_ma_przezroczyste_tlo_i_widoczny_rysunek() {
+        let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+        let sciezka = format!(r"{windows}\explorer.exe");
+        let rgba = ikona_rgba(&sciezka, 48).expect("brak ikony Eksploratora");
+        assert_eq!(rgba.len(), 48 * 48 * 4);
+        let alfa: Vec<u8> = rgba.chunks(4).map(|p| p[3]).collect();
+        assert!(alfa.contains(&255), "ikona jest cała przezroczysta");
+        assert!(alfa.contains(&0), "ikona nie ma przezroczystego tła");
+        // Kolory nie są same czarne (zła kolejność kanałów albo pusta bitmapa)
+        assert!(rgba.chunks(4).any(|p| p[3] > 0 && (p[0] > 40 || p[1] > 40 || p[2] > 40)));
+        let png = ikona_png(&sciezka, 48).unwrap();
+        assert_eq!(&png[..8], b"\x89PNG\r\n\x1a\n");
+        assert!(ikona_png("", 48).is_none());
+    }
 
     #[test]
     fn dzwiek_gry_bierze_glowny_proces_programu() {

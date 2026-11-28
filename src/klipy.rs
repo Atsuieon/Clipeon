@@ -563,6 +563,19 @@ fn dlugosc_z_opisu(opis: &str) -> Option<f64> {
 
 #[cfg(test)]
 mod testy {
+    #[test]
+    fn ikona_gry_ma_bezpieczna_nazwe_pliku() {
+        let nazwa = |n: &str| super::plik_ikony(n).map(|p| p.file_name().unwrap().to_string_lossy().into_owned());
+        assert_eq!(nazwa("Counter-Strike 2").as_deref(), Some("Counter-Strike 2.png"));
+        assert_eq!(nazwa("Tom Clancy's: Siege / R6?").as_deref(), Some("Tom Clancy's_ Siege _ R6_.png"));
+        assert_eq!(nazwa("Zażółć gęślą").as_deref(), Some("Zażółć gęślą.png"));
+        // Kropka i spacja na końcu nazwy pliku w Windows znikają — obcinamy je od razu
+        assert_eq!(nazwa("Gra. ").as_deref(), Some("Gra.png"));
+        assert_eq!(nazwa("  "), None);
+        assert_eq!(nazwa("..."), None);
+        assert!(super::plik_ikony("Gra").unwrap().parent().unwrap().ends_with("ikony"));
+    }
+
     use super::{
         lista, nazwa_gry_z_opisu, nazwy_sciezek_z_opisu, obraz_z_opisu, piksele_kadru, sprawdz_sciezke, sprawdz_wynik_w, szczyty,
         usun_starsze, uruchom_z_limitem, znaczniki_z_opisu,
