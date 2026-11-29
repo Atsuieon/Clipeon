@@ -393,7 +393,8 @@ pub fn usun(klip: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(folder.join(format!("{k}.txt")));
         let _ = std::fs::remove_file(folder.join(format!("{k}.gra.txt")));
         let _ = std::fs::remove_file(folder.join(format!("{k}.maly.png")));
-        let _ = std::fs::remove_file(folder.join(format!("{k}.duch.png")));
+        let _ = std::fs::remove_file(folder.join(format!("{k}.duch.png"))); // sprzed 1.5.8
+        let _ = std::fs::remove_file(folder.join(format!("{k}.szary.png")));
     }
     trash::delete(klip).map_err(|e| format!("Nie udało się przenieść klipu do Kosza: {e}"))
 }
@@ -411,15 +412,23 @@ pub fn pokaz_w_eksploratorze(sciezka: &Path, zaznacz: bool) {
     let _ = cmd.spawn();
 }
 
-/// Mały, półprzezroczysty obrazek (180 px) pokazywany pod kursorem przy przeciąganiu klipu.
+/// Filtr obrazka pod kursorem: odcienie szarości rozjaśnione do środka skali (widać go na ciemnym
+/// i jasnym tle), w połowie przezroczysty, z cienką, prawie niewidoczną szarą obwódką.
+/// Same filtry LGPL (bez `eq` i `hue`), bo instalator dołącza ffmpeg na LGPL.
+const FILTR_DUCHA: &str = "scale=200:-2,format=rgba,\
+    colorchannelmixer=rr=.3:rg=.59:rb=.11:gr=.3:gg=.59:gb=.11:br=.3:bg=.59:bb=.11:aa=.5,\
+    colorlevels=romin=.3:gomin=.3:bomin=.3:romax=.75:gomax=.75:bomax=.75,\
+    pad=w=iw+12:h=ih+12:x=6:y=6:color=0x969696@0.2";
+
+/// Mały, szary, półprzezroczysty obrazek (200 px) pokazywany pod kursorem przy przeciąganiu klipu.
 pub fn obraz_przeciagania(klip: &Path) -> Option<PathBuf> {
     let m = miniatura(klip).ok()?;
-    let maly = m.obraz.with_extension("duch.png");
+    let maly = m.obraz.with_extension("szary.png");
     if !maly.is_file() {
         let _ = crate::ffmpeg::komenda()
             .args(["-hide_banner", "-loglevel", "error", "-y", "-i"])
             .arg(&m.obraz)
-            .args(["-vf", "scale=180:-2,format=rgba,colorchannelmixer=aa=0.7"])
+            .args(["-vf", FILTR_DUCHA])
             .arg(&maly)
             .status();
     }

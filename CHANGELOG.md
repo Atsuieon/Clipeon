@@ -1,5 +1,12 @@
 # Zmiany
 
+## 1.5.9
+
+- Prawy przycisk na rozmyciu (na obrazie albo na jego pasku pod osią) otwiera menu z „Usuń”.
+- **Po zapisie wynik pokazuje się w miejscu obrazu**, a nie w panelu: mniejszy kadr z zapisanego pliku (z kadrowaniem i rozmyciami) w kropkowanej ramce, nad nim „✓ Zapisano”, nazwa pliku i rozmiar, pod nim Otwórz / Kopiuj / Pokaż w folderze. Kadr (z uchwytem ⠿ po lewej) można przeciągnąć prosto do Discorda, Eksploratora albo przeglądarki. „Wróć do edycji” w rogu, odtwarzanie albo zmiana w panelu, na osi czy ścieżkach wraca do edycji.
+- Przy przeciąganiu klipu do innego programu pod kursorem jest mały, szary, półprzezroczysty podgląd klipu (wcześniej kolorowy).
+- Okienko usuwania klipów pyta krótko: „Przenieść do Kosza: 1 klip?”.
+
 ## 1.5.8
 
 - **Nowy układ edytora „Studio”.** Po lewej obraz, sterowanie, oś czasu i ścieżki dźwięku, po prawej stały panel: Fragment (Początek `I`, Koniec `O`, Cały), ściszone fragmenty, rozmycia, Format, Rozmiar, Kadr i przełączniki, a na dole „Zapisz”, który widać zawsze. Nic nie chowa się już w rozwijanych menu.

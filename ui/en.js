@@ -262,6 +262,8 @@ window.SLOWNIK_EN = {
   "Klip przeniesiony do Kosza": "Clip moved to the Recycle Bin",
   "Poczekaj, aż skończy się poprzedni zapis": "Wait until the previous save finishes",
   "Przytnij…": "Trim…",
+  "Wróć do edycji": "Back to editing",
+  "Zapisano": "Saved",
   "Kopiuj (wklej Ctrl+V w Discordzie)": "Copy (paste with Ctrl+V in Discord)",
   "Usuń": "Delete",
   "Lekka": "Light",
@@ -828,8 +830,8 @@ window.SLOWNIK_EN = {
    "Press $1 or click “Record film” to record non-stop. The same shortcut ends the recording."
   ],
   [
-   "^Przenieść do Kosza: (.+)\\? Da się je przywrócić z Kosza\\.$",
-   "Move to the Recycle Bin: $1? You can restore them from the Recycle Bin."
+   "^Przenieść do Kosza: (.+)\\?$",
+   "Move to the Recycle Bin: $1?"
   ],
   [
    "^Nie udało się usunąć (\\d+) z (\\d+) \\(są w użyciu\\)$",
@@ -896,8 +898,8 @@ window.SLOWNIK_EN = {
    "Selected $1 s — move the handles to pick another part"
   ],
   [
-   "^(.+) · przeciągnij do Discorda, Eksploratora lub przeglądarki$",
-   "$1 · drag into Discord, Explorer or a browser"
+   "^(.+) · przeciągnij obraz do Discorda, Eksploratora lub przeglądarki$",
+   "$1 · drag the picture into Discord, Explorer or a browser"
   ],
   [
    "^Przenieść klip „(.+)” do Kosza\\?$",

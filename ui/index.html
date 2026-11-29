@@ -506,6 +506,26 @@
           </div>
           <div class="podpowiedz-sceny" id="podpowiedz-rozmycia" hidden>Zaznacz, co rozmyć</div>
           <div class="licznik-klatek" id="licznik-klatek" hidden></div>
+          <!-- Po zapisie (1.5.8): obraz maleje, nad nim nazwa pliku, pod nim przyciski -->
+          <div class="po-zapisie" id="wynik" hidden>
+            <div class="po-zapisie-karta">
+              <div class="po-zapisie-gora">
+                <span class="po-zapisie-znak" id="wynik-znak"></span>
+                <div class="po-zapisie-nazwa" id="wynik-nazwa"></div>
+                <div class="pomoc" id="wynik-opis"></div>
+              </div>
+              <div class="przeciagany po-zapisie-obraz" id="wynik-przeciagnij" title="Przeciągnij do Discorda, Eksploratora lub przeglądarki">
+                <span class="po-zapisie-uchwyt" id="wynik-ikona"></span>
+                <canvas id="wynik-kadr" width="16" height="9"></canvas>
+              </div>
+              <div class="wynik-akcje">
+                <button class="przycisk drugorzedny" id="wynik-otworz">Otwórz</button>
+                <button class="przycisk drugorzedny" id="wynik-kopiuj" title="Potem Ctrl+V w Discordzie">Kopiuj</button>
+                <button class="przycisk drugorzedny" id="wynik-folder">Pokaż w folderze</button>
+              </div>
+            </div>
+            <button class="przycisk drugorzedny po-zapisie-wroc" id="wynik-wroc">Wróć do edycji</button>
+          </div>
         </div>
         <div class="sterowanie">
           <button class="przycisk ikonowy graj" id="graj"></button>
@@ -584,20 +604,6 @@
             <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
             <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
           </section>
-        </div>
-        <div class="wynik" id="wynik" hidden>
-          <div class="przeciagany wynik-plik" id="wynik-przeciagnij" title="Przeciągnij do Discorda, Eksploratora lub przeglądarki">
-            <span id="wynik-ikona"></span>
-            <div>
-              <div class="tytul-karty" id="wynik-nazwa"></div>
-              <div class="pomoc" id="wynik-opis"></div>
-            </div>
-          </div>
-          <div class="wynik-akcje">
-            <button class="przycisk drugorzedny" id="wynik-otworz">Otwórz</button>
-            <button class="przycisk drugorzedny" id="wynik-kopiuj" title="Potem Ctrl+V w Discordzie">Kopiuj</button>
-            <button class="przycisk drugorzedny" id="wynik-folder">Pokaż w folderze</button>
-          </div>
         </div>
         <div class="eksport">
           <div class="postep" id="postep" hidden><div id="postep-pasek"></div></div>
