@@ -1,5 +1,15 @@
 # Zmiany
 
+## 1.5.8
+
+- **Nowy układ edytora „Studio”.** Po lewej obraz, sterowanie, oś czasu i ścieżki dźwięku, po prawej stały panel: Fragment (Początek `I`, Koniec `O`, Cały), ściszone fragmenty, rozmycia, Format, Rozmiar, Kadr i przełączniki, a na dole „Zapisz”, który widać zawsze. Nic nie chowa się już w rozwijanych menu.
+- Na górze: „‹ Klipy”, nazwa i opis klipu, „Cofnij wszystko”, Kopiuj / Pokaż w folderze / Usuń oraz przejście do poprzedniego i następnego klipu („3 / 27”, z filtrem gry, jeśli jest wybrany).
+- Podgląd ma prędkości 0,5× / 1× / 2×, a nad uchwytami osi widać czas początku i końca. Pod osią jest podziałka sekund.
+- **Ściszanie fragmentu ścieżki.** Przeciągnij w bok po wykresie ścieżki (Gra, Discord, Mikrofon), żeby zaznaczyć fragment — pojawi się okienko z suwakiem 0–100% (0% = cisza), „Zastosuj” (Enter) i „Na wszystkich ścieżkach”. Ściszony fragment to żółte pole w paski z napisem „30% · 5 s”; jego brzegi da się przeciągać, kliknięcie otwiera okienko jeszcze raz, ✕ usuwa. Słychać to od razu w podglądzie, a zapisany plik ścisza tylko tę ścieżkę (z łagodnym, 20 ms przejściem, bez trzasków). Przeciągnięcie w górę i w dół dalej zmienia głośność całej ścieżki.
+- **Rozmycie fragmentu obrazu.** Przycisk z kropelką (albo `B`) i przeciągnięcie po obrazie rysuje prostokąt, który zostanie mocno rozmyty (gładko, z miękkimi brzegami — w zapisanym pliku tak samo jak w podglądzie). Prostokąt da się przesuwać i zmieniać za rogi, może ich być kilka. Ramka znika po kliknięciu obok, `Delete` usuwa wybrane rozmycie. Każde rozmycie ma biały pasek pod osią czasu — domyślnie cały klip, a przeciągając jego brzegi wybierasz, w których sekundach ma być.
+- Edytor pamięta ściszenia i rozmycia tak samo jak resztę zmian klipu. Dymek „Przywrócono zmiany z ostatniej edycji tego klipu” zniknął — zmiany po prostu są.
+- **Przypomnienie o aktualizacji raz dziennie.** Gdy jest nowa wersja, w prawym górnym rogu ekranu, na wierzchu, pojawia się dymek „Nowa wersja Clipeona: X” z przyciskami „Aktualizuj” (instaluje od razu, Clipeon uruchomi się sam) i ✕ (do jutra spokój). Kliknięcie w resztę dymku otwiera Clipeona. Clipeon sprawdza aktualizacje co 6 godzin (wcześniej raz na dobę i dymek tylko raz na uruchomienie).
+
 ## 1.5.7
 
 - **Ikony gier także przy starszych klipach.** Clipeon 1.5.6 zapisywał ikonę gry dopiero przy nagrywaniu, więc klipy nagrane wcześniej miały przy nazwie gry tylko literę. Teraz biblioteka sama szuka brakującej ikony: w działających programach oraz w skrótach w menu Start i na pulpicie (także w skrótach gier ze Steama). Znaleziona ikona zostaje zapisana, więc szukanie odbywa się tylko raz. Litera zostaje tylko wtedy, gdy na komputerze nie ma ani gry, ani jej skrótu.

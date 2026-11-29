@@ -13,7 +13,10 @@ const bledy = [];
 // ZRZUTY=folder zapisuje zrzuty okna do obejrzenia (np. ZRZUTY=/tmp node testy/okno.mjs)
 const zrzut = async (nazwa) => process.env.ZRZUTY && strona.screenshot({ path: `${process.env.ZRZUTY}/${nazwa}.png`, fullPage: true });
 const sprawdz = (warunek, opis) => {
-  if (!warunek) bledy.push(opis);
+  if (!warunek) {
+    bledy.push(opis);
+    if (process.env.NA_BIEZACO) console.log("✗", opis);
+  }
 };
 
 // 1. Każdy $("id") z app.js istnieje w index.html (tak zepsuło się okno w 1.3.2)
@@ -843,16 +846,8 @@ sprawdz(await strona.isVisible("#tlo"), "włączenie „Animowane tło” nie pr
 // ---------- Edytor ----------
 await strona.click('[data-zakladka="klipy"]');
 const klip = { sciezka: new URL("klip.webm", import.meta.url).href, nazwa: "klip.webm", rozmiar: 50e6, czas_ms: Date.now(), pulpit: false };
-// Format, rozmiar, kadr i opcje siedzą w rozwijanych menu paska zapisu (układ B, 1.5.6): kliknięcie w coś
-// z menu najpierw je otwiera, tak jak zrobiłby to człowiek
-const kliknij = async (sel) => {
-  await strona.evaluate((s) => {
-    const el = document.querySelector(s.replace(/:has-text\(.*\)$/, ""));
-    const menu = el?.closest(".menu-zapisu");
-    if (menu && menu.hidden) document.querySelector(`[aria-controls="${menu.id}"]`).click();
-  }, sel);
-  await strona.click(sel);
-};
+// Format, rozmiar, kadr i opcje leżą na wierzchu w panelu edytora (układ „Studio”, 1.5.8)
+const kliknij = (sel) => strona.click(sel);
 // Edytor pamięta zmiany każdego klipu (1.5.6) — testy niżej zaczynają od czystego klipu
 const otworzOdNowa = (k) =>
   strona.evaluate((k) => {
@@ -1291,7 +1286,7 @@ await strona.waitForTimeout(100);
 await v(() => (window.__odpowiedz = false));
 sprawdz(!(klip.sciezka in (await zapamietane())), "usunięcie klipu nie zapomina jego zmian");
 
-// Układ B (1.5.6): „Zapisz” widać zawsze, bez przewijania okienka — także z trzema ścieżkami dźwięku
+// Układ „Studio” (1.5.8): „Zapisz” na dole panelu widać zawsze, bez przewijania — także z trzema ścieżkami dźwięku
 await v(() => (window.__info = { sciezki_audio: 4, nazwy_sciezek: ["Wszystko razem", "Gra", "Discord i reszta", "Mikrofon"] }));
 for (const [szer, wys] of [[1600, 1000], [1200, 800], [1000, 700]]) {
   await strona.setViewportSize({ width: szer, height: wys });
@@ -1301,47 +1296,222 @@ for (const [szer, wys] of [[1600, 1000], [1200, 800], [1000, 700]]) {
   const zapisz = await v(() => {
     const r = $("eksportuj").getBoundingClientRect();
     const o = $("okno-odtwarzacza").getBoundingClientRect();
-    return { widac: r.top >= o.top && r.bottom <= o.bottom + 0.5 && r.bottom <= innerHeight, przewijanie: $("okno-odtwarzacza").scrollTop };
+    return r.top >= o.top && r.bottom <= o.bottom + 0.5 && r.bottom <= innerHeight && r.width > 0;
   });
-  sprawdz(zapisz.widac, `${szer}×${wys}: przycisk „Zapisz” jest poza okienkiem edytora`);
+  sprawdz(zapisz, `${szer}×${wys}: przycisk „Zapisz” jest poza okienkiem edytora`);
+  // Panel jest po prawej od obrazu
+  const [scena, panel] = [await strona.locator("#scena").boundingBox(), await strona.locator("#studio-panel").boundingBox()];
+  sprawdz(panel.x >= scena.x + scena.width - 1, `${szer}×${wys}: panel nie leży po prawej od obrazu: ${JSON.stringify([scena, panel])}`);
   // Oś czasu leży nad wykresami ścieżek (ta sama lewa krawędź i szerokość)
   const [os, fala] = [await strona.locator("#os").boundingBox(), await strona.locator(".fala").first().boundingBox()];
   sprawdz(Math.abs(os.x - fala.x) < 1.5 && Math.abs(os.width - fala.width) < 1.5, `${szer}×${wys}: oś czasu nie leży nad ścieżkami: ${JSON.stringify([os, fala])}`);
-  if (szer === 1600) await zrzut("9-uklad-b");
+  if (szer === 1600) {
+    await v(() => ($("dymek").hidden = true));
+    await zrzut("9-uklad-studio");
+  }
 }
-// Po przewinięciu okienka w dół pasek zapisu dalej jest przy dolnej krawędzi
-await v(() => $("okno-odtwarzacza").scrollTo(0, 99999));
-await strona.waitForTimeout(100);
-sprawdz(await v(() => $("eksportuj").getBoundingClientRect().bottom <= innerHeight), "pasek zapisu nie trzyma się dołu przy przewijaniu");
 await strona.setViewportSize({ width: 1200, height: 800 });
 await v(() => (window.__info = {}));
 await otworzOdNowa(klip);
 await czekajNaKlip();
 await strona.waitForTimeout(300);
-// Menu paska: otwiera się w górę, jedno naraz, Esc zamyka menu (a nie edytor), wybór zamyka menu
-const nazwyPaska = await v(() => ["wybierz-format", "wybierz-rozmiar", "wybierz-kadr"].map((id) => $(id).textContent));
-sprawdz(nazwyPaska.join("|") === "FormatMP4|RozmiarBez zmian|KadrBrak", `pasek zapisu: ${nazwyPaska}`);
-await strona.click("#wybierz-format");
-sprawdz(await strona.isVisible("#menu-format"), "„Format” nie otwiera menu");
-const menuR = await strona.locator("#menu-format").boundingBox();
-const paskR = await strona.locator(".eksport").boundingBox();
-sprawdz(menuR.y + menuR.height <= paskR.y + 1, "menu formatu nie otwiera się nad paskiem");
-await strona.click("#wybierz-rozmiar");
-sprawdz((await strona.isHidden("#menu-format")) && (await strona.isVisible("#menu-rozmiar")), "otwarte są dwa menu naraz");
-await strona.keyboard.press("Escape");
-sprawdz((await strona.isHidden("#menu-rozmiar")) && (await strona.isVisible("#odtwarzacz")), "Esc nie zamyka samego menu (albo zamyka edytor)");
-await kliknij('[data-format="webp"]');
-sprawdz((await strona.isHidden("#menu-format")) && (await v(() => $("wybierz-format").textContent)) === "FormatWEBP", "wybór formatu nie zamyka menu albo nie zmienia napisu");
-// Kadr z menu: wybór proporcji bez ramki zaczyna kadrowanie
-await kliknij('[data-proporcje="1"]');
-sprawdz(await v(() => kadr && kadrowanie && Math.abs(kadr.szer / kadr.wys - 1) < 0.01 && $("wybierz-kadr").textContent === "Kadr1:1"), "wybór 1:1 w menu „Kadr” nie zaczyna kadrowania");
-// „Cofnij zmiany” wraca do czystego klipu
+// Format i kadr leżą w panelu na wierzchu; wybór proporcji bez ramki zaczyna kadrowanie
+await strona.click('[data-format="webp"]');
+sprawdz((await v(() => formatZapisu)) === "webp", "kliknięcie WEBP w panelu nie zmienia formatu");
+await strona.click('[data-proporcje="1"]');
+sprawdz(await v(() => kadr && kadrowanie && Math.abs(kadr.szer / kadr.wys - 1) < 0.01), "wybór 1:1 w panelu nie zaczyna kadrowania");
+await strona.click("#kadr-usun");
+sprawdz(await v(() => !kadr && $("kadr-usun").classList.contains("wybrany")), "„Cały obraz” nie usuwa kadru");
+// Prędkość podglądu
+await strona.click('[data-predkosc="2"]');
+sprawdz((await v(() => $("wideo").playbackRate)) === 2, "przycisk 2× nie przyspiesza podglądu");
+await strona.click('[data-predkosc="1"]');
+// „Cofnij wszystko” wraca do czystego klipu (także ściszenia i rozmycia)
 await v(() => {
   przesun("start", 2);
   ustawGlosnosc(sciezkiGlosu[0], 0.4);
+  wyciszenia.push({ sciezka: 0, od: 4, koniec: 6, glosnosc: 0 });
+  rozmycia.push({ x: 10, y: 10, szer: 40, wys: 30, od: 0, koniec: dlugosc });
+  odswiezEdytor();
 });
 await strona.click("#cofnij-edycje");
-sprawdz(await v(() => !zmiany() && !kadr && formatZapisu === "mp4" && sciezkiGlosu.every((s) => s.glosnosc === 1) && $("cofnij-edycje").disabled), "„Cofnij zmiany” nie cofa wszystkiego");
+sprawdz(await v(() => !zmiany() && !kadr && !wyciszenia.length && !rozmycia.length && formatZapisu === "mp4" && sciezkiGlosu.every((s) => s.glosnosc === 1) && $("cofnij-edycje").disabled), "„Cofnij wszystko” nie cofa wszystkiego");
+
+// Ściszanie fragmentu (1.5.8): przeciągnięcie w bok po wykresie ścieżki zaznacza fragment, okienko ma sam suwak
+const fala0 = await strona.locator(".fala").first().boundingBox();
+const xNa = (t) => fala0.x + (fala0.width * t) / 20;
+const yFali = fala0.y + fala0.height / 2;
+await strona.mouse.move(xNa(5), yFali);
+await strona.mouse.down();
+await strona.mouse.move(xNa(5.5), yFali, { steps: 2 });
+await strona.mouse.move(xNa(10), yFali, { steps: 6 });
+await strona.mouse.up();
+sprawdz(await strona.isVisible("#okienko-wyciszenia"), "przeciągnięcie w bok po ścieżce nie otwiera okienka ściszenia");
+sprawdz((await v(() => sciezkiGlosu[0].glosnosc)) === 1, "przeciągnięcie w bok zmieniło głośność całej ścieżki");
+sprawdz((await strona.locator("#okienko-wyciszenia button:visible").count()) === 2, "w okienku ściszenia są inne przyciski niż „Zastosuj” i „Na wszystkich”");
+sprawdz((await strona.textContent("#wyciszenie-procent")) === "0% · cisza", `okienko nie zaczyna od ciszy: ${await strona.textContent("#wyciszenie-procent")}`);
+await strona.locator("#wyciszenie-suwak").fill("30");
+sprawdz((await strona.textContent("#wyciszenie-procent")) === "30%", "suwak nie zmienia procentu w okienku");
+await v(() => ($("dymek").hidden = true));
+await zrzut("11-sciszanie-okienko");
+await strona.keyboard.press("Enter");
+let ws = await v(() => wyciszenia.map((w) => ({ ...w })));
+sprawdz(ws.length === 1 && ws[0].sciezka === 0 && Math.abs(ws[0].od - 5) < 0.2 && Math.abs(ws[0].koniec - 10) < 0.2 && ws[0].glosnosc === 0.3, `Enter nie dodaje ściszenia 30% od 5 do 10 s: ${JSON.stringify(ws)}`);
+sprawdz(await strona.isHidden("#okienko-wyciszenia"), "okienko nie znika po zastosowaniu");
+const napisPola = await strona.locator(".wyciszenie .wyciszenie-napis").first().textContent();
+sprawdz(/^30% · 5(,\d)? s$/.test(napisPola) && !/\p{Extended_Pictographic}/u.test(napisPola), `napis na żółtym polu: „${napisPola}”`);
+sprawdz((await strona.locator("#sciezki-dzwieku .sciezka").nth(1).locator(".wyciszenie").count()) === 0, "ściszenie jednej ścieżki widać też na drugiej");
+sprawdz(await strona.isVisible("#sekcja-wyciszen"), "w panelu nie ma listy ściszonych fragmentów");
+// Na żywo: w ściszonym fragmencie gra 30%, poza nim pełna głośność
+sprawdz(await v(() => Math.abs(wzmocnienie(0, 7) - 0.3) < 0.001 && wzmocnienie(0, 2) === 1 && wzmocnienie(1, 7) === 1), "wzmocnienie na żywo nie uwzględnia ściszenia");
+await v(() => ($("wideo").currentTime = 6));
+await v(() => $("wideo").play().catch(() => {}));
+await strona.waitForTimeout(300);
+sprawdz(await v(() => dzwiek.sciezki[0].zaplanowane === true), "podgląd nie planuje ściszenia na żywo");
+await v(() => $("wideo").pause());
+// Brzeg pola da się przeciągnąć
+const ucho = await strona.locator(".wyciszenie .ucho.prawe").first().boundingBox();
+await strona.mouse.move(ucho.x + ucho.width / 2, ucho.y + ucho.height / 2);
+await strona.mouse.down();
+await strona.mouse.move(xNa(12), ucho.y + ucho.height / 2, { steps: 5 });
+await strona.mouse.up();
+ws = await v(() => wyciszenia.map((w) => ({ ...w })));
+sprawdz(ws.length === 1 && Math.abs(ws[0].koniec - 12) < 0.3 && Math.abs(ws[0].od - 5) < 0.2, `przeciągnięcie brzegu nie zmienia końca ściszenia: ${JSON.stringify(ws)}`);
+await v(() => ($("dymek").hidden = true));
+await zrzut("12-sciszony-fragment");
+// Kliknięcie pola otwiera okienko z tą samą głośnością; „Na wszystkich ścieżkach” ścisza obie
+await strona.locator(".wyciszenie .wyciszenie-napis").first().click();
+sprawdz((await strona.isVisible("#okienko-wyciszenia")) && (await v(() => $("wyciszenie-suwak").value)) === "30", "kliknięcie żółtego pola nie otwiera okienka z jego głośnością");
+await strona.click("#wyciszenie-wszystkie");
+ws = await v(() => wyciszenia.map((w) => ({ ...w })));
+sprawdz(ws.length === 1 && ws[0].sciezka === null && (await strona.locator("#sciezki-dzwieku .wyciszenie").count()) === 2, `„Na wszystkich ścieżkach” nie ścisza obu ścieżek: ${JSON.stringify(ws)}`);
+sprawdz((await v(() => Math.abs(wzmocnienie(1, 7) - 0.3) < 0.001)), "„Na wszystkich” nie ścisza drugiej ścieżki na żywo");
+// Zapis: ściszenie trafia do zlecenia (z „Zachowaj oryginał”, żeby klip został otwarty z tymi zmianami)
+await v(() => {
+  window.__zlecenia = [];
+  $("zachowaj").checked = true;
+  odswiezEdytor();
+});
+sprawdz((await strona.textContent("#eksportuj")) === "Zapisz ze ściszeniem", `przycisk zapisu przy samym ściszeniu: „${await strona.textContent("#eksportuj")}”`);
+await strona.click("#eksportuj");
+await strona.waitForTimeout(300);
+zl = await v(() => window.__zlecenia?.at(-1));
+sprawdz(zl?.wyciszenia?.length === 1 && zl.wyciszenia[0].sciezka === null && zl.wyciszenia[0].glosnosc === 0.3 && Math.abs(zl.wyciszenia[0].od - 5) < 0.2, `zlecenie bez ściszenia: ${JSON.stringify(zl)}`);
+// ✕ usuwa ściszenie
+await v(() => {
+  $("wynik").hidden = true;
+  odswiezEdytor();
+});
+await strona.locator(".wyciszenie .wyciszenie-x").first().click();
+sprawdz((await v(() => wyciszenia.length)) === 0 && (await strona.locator(".wyciszenie").count()) === 0, "✕ nie usuwa ściszenia");
+// Pionowe przeciągnięcie dalej zmienia głośność całej ścieżki
+await strona.mouse.move(xNa(3), yFali);
+await strona.mouse.down();
+await strona.mouse.move(xNa(3), yFali - 12, { steps: 4 });
+await strona.mouse.up();
+sprawdz((await v(() => sciezkiGlosu[0].glosnosc)) > 1, "przeciągnięcie w górę nie podgłaśnia ścieżki");
+sprawdz((await v(() => wyciszenia.length)) === 0 && (await strona.isHidden("#okienko-wyciszenia")), "przeciągnięcie w górę otworzyło ściszanie");
+
+// Rozmycie prostokątem (1.5.8): B włącza rysowanie, prostokąt na obrazie, sekundy na białym pasku pod osią
+await strona.click("#cofnij-edycje");
+await strona.keyboard.press("b");
+sprawdz(await v(() => rozmywanie && $("rozmyj").getAttribute("aria-pressed") === "true"), "B nie włącza rozmywania");
+sprawdz(await strona.isVisible("#podpowiedz-rozmycia"), "brak podpowiedzi „Narysuj prostokąt…”");
+const obraz = await v(() => {
+  const p = prostokatObrazu();
+  const r = $("scena").getBoundingClientRect();
+  return { x: r.left + p.x, y: r.top + p.y, w: p.szer, h: p.wys };
+});
+await strona.mouse.move(obraz.x + obraz.w * 0.2, obraz.y + obraz.h * 0.2);
+await strona.mouse.down();
+await strona.mouse.move(obraz.x + obraz.w * 0.35, obraz.y + obraz.h * 0.4, { steps: 3 });
+await strona.mouse.move(obraz.x + obraz.w * 0.5, obraz.y + obraz.h * 0.6, { steps: 3 });
+await strona.mouse.up();
+let rz = await v(() => rozmycia.map((r) => ({ ...r })));
+sprawdz(rz.length === 1 && Math.abs(rz[0].x / 192 - 0.2) < 0.05 && Math.abs(rz[0].szer / 192 - 0.3) < 0.05 && Math.abs(rz[0].y / 108 - 0.2) < 0.05 && rz[0].od === 0 && Math.abs(rz[0].koniec - 20) < 0.1,
+  `narysowany prostokąt rozmycia: ${JSON.stringify(rz)}`);
+sprawdz(await v(() => getComputedStyle(document.querySelector(".rozmycie")).backdropFilter.includes("blur")), "podgląd rozmycia nie rozmywa");
+sprawdz((await strona.locator("#pasy-rozmyc .pas-rozmycia").count()) === 1 && (await strona.isVisible("#pasy-rozmyc")), "brak białego paska sekund rozmycia pod osią");
+// Lewy brzeg paska → od 5 s; poza tymi sekundami rozmycia nie widać
+const lewe = await strona.locator("#pasy-rozmyc .ucho.lewe").boundingBox();
+const pas = await strona.locator("#pasy-rozmyc .pas").boundingBox();
+await strona.mouse.move(lewe.x + lewe.width / 2, lewe.y + lewe.height / 2);
+await strona.mouse.down();
+await strona.mouse.move(pas.x + (pas.width * 5) / 20, lewe.y + lewe.height / 2, { steps: 5 });
+await strona.mouse.up();
+rz = await v(() => rozmycia.map((r) => ({ ...r })));
+sprawdz(rz.length === 1 && Math.abs(rz[0].od - 5) < 0.3 && Math.abs(rz[0].koniec - 20) < 0.1, `przeciągnięcie brzegu paska nie zmienia sekund rozmycia: ${JSON.stringify(rz)}`);
+await v(() => {
+  $("wideo").currentTime = 2;
+  odswiezGlowice();
+});
+await strona.waitForTimeout(150);
+sprawdz(await v(() => document.querySelector(".rozmycie").classList.contains("poza-czasem")), "rozmycie widać poza jego sekundami");
+await v(() => {
+  $("wideo").currentTime = 8;
+  odswiezGlowice();
+});
+await strona.waitForTimeout(150);
+sprawdz(await v(() => !document.querySelector(".rozmycie").classList.contains("poza-czasem")), "rozmycia nie widać w jego sekundach");
+await v(() => ($("dymek").hidden = true));
+await zrzut("13-rozmycie");
+// Esc kończy rysowanie, kliknięcie obok chowa ramkę (rozmycie zostaje)
+await strona.keyboard.press("Escape");
+sprawdz((await v(() => !rozmywanie)) && (await strona.isVisible("#odtwarzacz")), "Esc nie kończy rysowania (albo zamyka edytor)");
+await v(() => wybierzRozmycie(0));
+await strona.mouse.click(obraz.x + obraz.w * 0.9, obraz.y + obraz.h * 0.9);
+sprawdz(await v(() => wybraneRozmycie === -1 && rozmycia.length === 1), "kliknięcie obok nie chowa ramki rozmycia");
+// Zapis: rozmycie trafia do zlecenia w pikselach klipu
+await v(() => {
+  $("zachowaj").checked = true;
+  odswiezEdytor();
+});
+sprawdz((await strona.textContent("#eksportuj")) === "Zapisz z rozmyciem", `przycisk zapisu przy samym rozmyciu: „${await strona.textContent("#eksportuj")}”`);
+await strona.click("#eksportuj");
+await strona.waitForTimeout(300);
+zl = await v(() => window.__zlecenia?.at(-1));
+sprawdz(zl?.rozmycia?.length === 1 && Number.isInteger(zl.rozmycia[0].x) && Number.isInteger(zl.rozmycia[0].szer) && Math.abs(zl.rozmycia[0].od - 5) < 0.3, `zlecenie bez rozmycia: ${JSON.stringify(zl)}`);
+await v(() => {
+  $("wynik").hidden = true;
+  odswiezEdytor();
+});
+// Ściszenie i rozmycie wracają po ponownym otwarciu klipu, bez dymku „Przywrócono…”
+await v(() => {
+  wyciszenia.push({ sciezka: 1, od: 1, koniec: 3, glosnosc: 0 });
+  odswiezEdytor();
+  zamknijOdtwarzacz();
+});
+pamiec = (await zapamietane())[klip.sciezka];
+sprawdz(pamiec?.wyciszenia?.length === 1 && pamiec?.rozmycia?.length === 1, `ściszenia albo rozmycia nie są zapamiętane: ${JSON.stringify(pamiec)}`);
+await strona.evaluate((k) => odtworz(k), klip);
+await czekajNaKlip();
+await strona.waitForTimeout(500);
+sprawdz(await v(() => wyciszenia.length === 1 && wyciszenia[0].sciezka === 1 && rozmycia.length === 1 && Math.abs(rozmycia[0].od - 5) < 0.3), "ściszenie albo rozmycie nie wraca po ponownym otwarciu");
+sprawdz(!(await v(() => document.body.innerText.includes("Przywrócono"))), "po otwarciu klipu ze zmianami pojawia się dymek „Przywrócono…”");
+// Delete usuwa wybrane rozmycie
+await v(() => wybierzRozmycie(0));
+await strona.keyboard.press("Delete");
+sprawdz((await v(() => rozmycia.length)) === 0 && (await strona.locator("#pasy-rozmyc .pas-rozmycia").count()) === 0, "Delete nie usuwa wybranego rozmycia");
+await strona.click("#cofnij-edycje");
+// Poprzedni / następny klip z listy
+await v(() => zamknijOdtwarzacz());
+await strona.evaluate((k) => {
+  window.__klipy = [k, { ...k, sciezka: k.sciezka + "#drugi", nazwa: "drugi.webm" }];
+  return wczytajKlipy();
+}, klip);
+await strona.waitForTimeout(200);
+await otworzOdNowa(klip);
+await strona.waitForTimeout(200);
+const nr1 = await strona.textContent("#numer-klipu");
+await strona.click(nr1.startsWith("1") ? "#nastepny-klip" : "#poprzedni-klip");
+await strona.waitForTimeout(200);
+const nawig = await v(() => ({ s: odtwarzany?.sciezka, nr: $("numer-klipu").textContent, dalej: $("nastepny-klip").disabled, wstecz: $("poprzedni-klip").disabled }));
+sprawdz(/^[12] \/ 2$/.test(nr1) && nawig.s === klip.sciezka + "#drugi" && nawig.nr !== nr1 && (nawig.dalej || nawig.wstecz), `przejście do następnego klipu: ${nr1} → ${JSON.stringify(nawig)}`);
+await v(() => zamknijOdtwarzacz());
+await v(() => (window.__klipy = undefined));
+await otworzOdNowa(klip);
+await czekajNaKlip();
+await strona.waitForTimeout(300);
 // Znaczek „Niezapisane zmiany” na kafelku klipu w bibliotece
 await v(() => przesun("koniec", 9.2) || przesun("start", 0));
 await v(() => zamknijOdtwarzacz());

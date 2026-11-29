@@ -3,7 +3,7 @@
 // (błędy, alarm, aktualizacja) to tytuł z opisem i kropką stanu. Wygląd liczy rysunek_dymka.rs. Bez WebView — lekkie i niezawodne nad grą:
 // zawsze na wierzchu, bez aktywacji (gra nie traci fokusu), przezroczyste dla myszy,
 // pomijane przez menedżery okien kafelkowych (styl okna-narzędzia).
-pub use crate::rysunek_dymka::{Kadr, czas, rozmiar_kadru};
+pub use crate::rysunek_dymka::{Kadr, Wybor, czas, rozmiar_kadru};
 use crate::rysunek_dymka::{Prostokat, Uklad, rysuj, rysuj_pasek};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -24,8 +24,9 @@ use windows::core::w;
 
 /// Numer bieżącego dymka; starszy znika, gdy pojawi się nowszy.
 static NUMER: AtomicU64 = AtomicU64::new(0);
-/// Numer klikniętego dymka (0 = żaden)
+/// Numer klikniętego dymka (0 = żaden) i miejsce kliknięcia (x << 32 | y, w pikselach okna dymka)
 static KLIKNIETY: AtomicU64 = AtomicU64::new(0);
+static MIEJSCE_KLIKU: AtomicU64 = AtomicU64::new(0);
 
 /// Ostatnio zamówiony dymek. Dymek po zapisie czeka na kadr z klipu (ffmpeg), więc w tym czasie może
 /// przyjść nowszy (kolejny zapis, błąd) — wtedy spóźniony nie wyskakuje już nad nim.
@@ -76,6 +77,9 @@ pub struct Miejsce {
 unsafe extern "system" fn procedura(hwnd: HWND, msg: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     // Kliknięcie w dymek (tylko gdy dymek jest klikalny — inaczej mysz przechodzi do gry)
     if msg == windows::Win32::UI::WindowsAndMessaging::WM_LBUTTONUP {
+        // Współrzędne w oknie: dolne i górne 16 bitów (ze znakiem)
+        let (x, y) = ((l.0 & 0xffff) as i16 as i32, ((l.0 >> 16) & 0xffff) as i16 as i32);
+        MIEJSCE_KLIKU.store(((x as u32 as u64) << 32) | y as u32 as u64, Ordering::SeqCst);
         KLIKNIETY.store(NUMER.load(Ordering::SeqCst), Ordering::SeqCst);
         return LRESULT(0);
     }
@@ -103,10 +107,31 @@ pub fn pokaz(
     klik: Option<Box<dyn FnOnce() + Send>>,
     kadr: Option<Kadr>,
 ) {
+    let klik = klik.map(|k| Box::new(move |_: Wybor| k()) as Box<dyn FnOnce(Wybor) + Send>);
+    pokaz_wewn(miejsce, tytul, opis, blad, if trwale { f32::INFINITY } else { 2.0 }, klik, kadr, None);
+}
+
+/// Dymek z białym przyciskiem (np. „Aktualizuj”) i „×”: wisi `sekundy` albo do kliknięcia.
+/// `klik` dostaje to, co kliknięto (przycisk, „×” albo resztę dymka); gdy dymek zniknie sam, nie jest wołany.
+pub fn pokaz_z_przyciskiem(miejsce: Miejsce, tytul: &str, opis: &str, przycisk: &str, sekundy: f32, klik: Box<dyn FnOnce(Wybor) + Send>) {
+    pokaz_wewn(miejsce, tytul, opis, false, sekundy, Some(klik), None, Some(przycisk));
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pokaz_wewn(
+    miejsce: Miejsce,
+    tytul: &str,
+    opis: &str,
+    blad: bool,
+    postoj: f32,
+    klik: Option<Box<dyn FnOnce(Wybor) + Send>>,
+    kadr: Option<Kadr>,
+    przycisk: Option<&str>,
+) {
     let numer = NUMER.fetch_add(1, Ordering::SeqCst) + 1;
     let s = miejsce.skala;
     let px = |v: f32| (v * s).round() as i32;
-    let mut uklad = Uklad::nowy(s, kadr.is_some(), !opis.is_empty());
+    let mut uklad = if przycisk.is_some() { Uklad::z_przyciskiem(s) } else { Uklad::nowy(s, kadr.is_some(), !opis.is_empty()) };
     let (szer, wys) = (uklad.szer, uklad.wys);
     let akcent = if blad { crate::ikona::CZERWONY } else { crate::ikona::ZIELONY };
     let x_cel = miejsce.prawa - szer - px(14.0);
@@ -175,6 +200,7 @@ pub fn pokaz(
         // Z kadrem tytuł jest krótki („Klip zapisany”), więc może być grubszy; długie tytuły zostają lekkie
         let (f_tytul, f_opis, f_dlugosc) =
             (czcionka(if kadr.is_some() { 14.5 } else { 15.0 }, if kadr.is_some() { 600 } else { 400 }), czcionka(12.5, 400), czcionka(11.0, 600));
+        let f_przycisk = czcionka(13.0, 600);
         // Plakietka z długością klipu ma szerokość swojego napisu
         let dlugosc = kadr.as_ref().map(|k| szeroki(&k.dlugosc)).filter(|d| !d.is_empty());
         if let Some(d) = &dlugosc {
@@ -205,6 +231,9 @@ pub fn pokaz(
         if let (Some(k), Some(p)) = (&kadr, uklad.plakietka) {
             tekst(f_dlugosc.0, 0x00F2_F2F2, &k.dlugosc, p, DT_CENTER);
         }
+        if let (Some(napis), Some(p)) = (przycisk, uklad.przycisk) {
+            tekst(f_przycisk.0, 0x0011_1111, napis, p, DT_CENTER);
+        }
 
         // GDI zeruje kanał alfa tam, gdzie pisze — ustawiamy go z kształtu i mnożymy kolory (premultiplied)
         for (p, c) in piksele.iter_mut().zip(&pokrycie) {
@@ -222,7 +251,7 @@ pub fn pokaz(
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let start = Instant::now();
         let (wejscie, wyjscie) = (0.22f32, 0.3f32);
-        let mut postoj = if trwale { f32::INFINITY } else { 2.0f32 };
+        let mut postoj = postoj;
         let mut klik = klik;
         loop {
             let mut t = start.elapsed().as_secs_f32();
@@ -233,8 +262,10 @@ pub fn pokaz(
             // Kliknięcie: akcja i płynne zniknięcie
             if KLIKNIETY.load(Ordering::SeqCst) == numer {
                 KLIKNIETY.store(0, Ordering::SeqCst);
+                let gdzie = MIEJSCE_KLIKU.load(Ordering::SeqCst);
+                let wybor = uklad.trafienie((gdzie >> 32) as i32 as f32, gdzie as u32 as i32 as f32);
                 if let Some(k) = klik.take() {
-                    k();
+                    k(wybor);
                 }
                 postoj = (t - wejscie).max(0.0);
                 t = start.elapsed().as_secs_f32();
@@ -282,6 +313,7 @@ pub fn pokaz(
         let _ = DeleteObject(HGDIOBJ(f_tytul.0));
         let _ = DeleteObject(HGDIOBJ(f_opis.0));
         let _ = DeleteObject(HGDIOBJ(f_dlugosc.0));
+        let _ = DeleteObject(HGDIOBJ(f_przycisk.0));
         let _ = DeleteDC(dc);
         ReleaseDC(None, ekran);
     }

@@ -1,5 +1,5 @@
-// Aktualizacje: Clipeon sam sprawdza GitHub Releases (Atsuieon/Clipeon) przy starcie i raz na dobę,
-// a po kliknięciu „Aktualizuj” pobiera nowy instalator, sprawdza jego podpis i instaluje go.
+// Aktualizacje: Clipeon sam sprawdza GitHub Releases (Atsuieon/Clipeon) przy starcie i co 6 godzin,
+// raz dziennie przypomina o nowej wersji dymkiem z „Aktualizuj” i „×”, a po kliknięciu „Aktualizuj” pobiera nowy instalator, sprawdza jego podpis i instaluje go.
 // Plik latest.json i podpisy instalatorów tworzy workflow wydania. To jedyne połączenie Clipeona
 // z internetem; samo sprawdzanie można wyłączyć w ustawieniach.
 use crate::Zablokuj;
@@ -109,9 +109,41 @@ async fn pobierz_i_zainstaluj(app: &AppHandle) -> Result<(), String> {
     aktualizacja.install(bajty).map_err(|e| format!("Nie udało się zainstalować aktualizacji: {e}"))
 }
 
+/// Czy dziś pokazać przypomnienie o nowej wersji (dymek z „Aktualizuj” i „×”)? Raz na dzień
+/// kalendarzowy — data ostatniego przypomnienia leży w osobnym pliku, więc ponowne uruchomienie
+/// Clipeona tego samego dnia nie pokazuje go drugi raz. Zapisuje dzisiejszą datę, gdy zwraca true.
+pub fn przypomniec_dzisiaj() -> bool {
+    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
+    let dzisiaj = format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
+    let Some(appdata) = std::env::var_os("APPDATA") else { return false };
+    let plik = std::path::PathBuf::from(appdata).join("Clipeon").join("przypomnienie-aktualizacji.txt");
+    let zapisane = std::fs::read_to_string(&plik).unwrap_or_default();
+    if !trzeba_przypomniec(&zapisane, &dzisiaj) {
+        return false;
+    }
+    let _ = std::fs::write(&plik, &dzisiaj);
+    true
+}
+
+fn trzeba_przypomniec(zapisane: &str, dzisiaj: &str) -> bool {
+    zapisane.trim() != dzisiaj
+}
+
 /// Otwiera stronę w domyślnej przeglądarce (tylko adresy repozytorium Clipeona i strona wsparcia).
 pub fn otworz(adres: &str) {
     if adres.starts_with(REPOZYTORIUM) || adres == WSPARCIE {
         let _ = std::process::Command::new("explorer").arg(adres).spawn();
+    }
+}
+
+#[cfg(test)]
+mod testy {
+    use super::trzeba_przypomniec;
+
+    #[test]
+    fn przypomnienie_raz_dziennie() {
+        assert!(trzeba_przypomniec("", "2026-11-29"));
+        assert!(trzeba_przypomniec("2026-11-28", "2026-11-29"));
+        assert!(!trzeba_przypomniec("2026-11-29\n", "2026-11-29"));
     }
 }

@@ -34,6 +34,9 @@ const IKONY = {
   glosnik: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><path d="M16 9a5 5 0 0 1 0 6"/><path d="M19.364 18.364a9 9 0 0 0 0-12.728"/>',
   glosnikWyl: '<path d="M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z"/><line x1="22" x2="16" y1="9" y2="15"/><line x1="16" x2="22" y1="9" y2="15"/>',
   kadr: '<path d="M6 2v14a2 2 0 0 0 2 2h14"/><path d="M18 22V8a2 2 0 0 0-2-2H2"/>',
+  wstecz: '<path d="m15 18-6-6 6-6"/>',
+  dalej: '<path d="m9 18 6-6-6-6"/>',
+  rozmycie: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
   nagraj: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   stop: '<rect width="12" height="12" x="6" y="6" rx="2" fill="currentColor"/>',
   film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
@@ -882,13 +885,19 @@ const EDYCJE_MAX = 300; // najstarsze ponad tę liczbę są zapominane
 let edytowany = null; // ścieżka klipu, którego zmiany zapamiętujemy (null = nic)
 let doPrzywrocenia = {};
 let zapamietaneZakres = null; // { start, koniec } z pamięci — używa go wczytanie długości klipu
-let przywrocono = false;
 let zapisEdycji = null;
+// Ściszone fragmenty ścieżek: { sciezka (numer w sciezkiGlosu, null = wszystkie), od, koniec (s klipu), glosnosc (0..1) }
+let wyciszenia = [];
+// Rozmyte prostokąty: { x, y, szer, wys } w pikselach klipu i { od, koniec } w sekundach; rozmywanie = rysowanie nowych
+let rozmycia = [];
+let rozmywanie = false;
+let wybraneRozmycie = -1;
 
 
 function odtworz(klip) {
+  if (eksportTrwa && odtwarzany) return dymek("Poczekaj, aż skończy się zapisywanie");
   zapamietajEdycje(); // zmiany poprzednio otwartego klipu
-  zamknijMenuZapisu();
+  zamknijOkienkoWyciszenia();
   odtwarzany = klip;
   // Tytuł edytora jak napis na kafelku: gra (albo „Pulpit · program”), a bez niej data
   const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
@@ -902,6 +911,10 @@ function odtworz(klip) {
   formatZapisu = "mp4";
   kadr = null;
   kadrowanie = false;
+  wyciszenia = [];
+  rozmycia = [];
+  rozmywanie = false;
+  wybraneRozmycie = -1;
   dlugosc = 0;
   infoKlipu = INFO_DOMYSLNE;
   ulozZnaczniki();
@@ -913,6 +926,9 @@ function odtworz(klip) {
   // Znacznik w adresie omija pamięć podręczną WebView — po „Zastąp oryginał” plik ma tę samą nazwę,
   // ale inną treść, a stary, zapamiętany rozmiar zostawiał pusty podgląd
   v.src = `${convertFileSrc(klip.sciezka)}?v=${Date.now()}`;
+  ustawPredkosc(1);
+  odswiezNawigacje();
+  ulozRozmycia();
   przywrocEdycje();
   $("odtwarzacz").hidden = false;
   window.Tlo?.odswiez(); // tło stoi, gdy zasłania je edytor
@@ -926,7 +942,7 @@ function zamknijOdtwarzacz() {
   if (wPelnym()) document.exitFullscreen().catch(() => {});
   zapamietajEdycje();
   edytowany = null;
-  zamknijMenuZapisu();
+  zamknijOkienkoWyciszenia();
   odswiezZnaczkiZmian();
   const v = $("wideo");
   v.pause();
@@ -958,7 +974,9 @@ $("wideo").addEventListener("loadedmetadata", () => {
   przywrocEdycje();
   odswiezEdytor();
   ulozKadr();
+  ulozRozmycia();
   ulozZnaczniki();
+  ulozSkale();
 });
 
 // Odtwarzanie tylko w zaznaczonym zakresie (w pętli)
@@ -1034,6 +1052,7 @@ function odswiezGlowice() {
   $("os-glowica").style.left = `${procent(t)}%`;
   for (const s of sciezkiGlosu) s.pole.querySelector(".fala-glowica").style.left = `${procent(t)}%`;
   $("czas").textContent = `${formatCzas(t)} / ${formatCzas(dlugosc)}`;
+  odswiezWidocznoscRozmyc();
 }
 
 function przyciete() {
@@ -1048,10 +1067,16 @@ function odswiezEdytor() {
   $("uchwyt-start").setAttribute("aria-valuetext", formatCzas(zakres.start));
   $("uchwyt-koniec").setAttribute("aria-valuetext", formatCzas(zakres.koniec));
   const dl = zakres.koniec - zakres.start;
-  $("zakres-tekst").textContent = przyciete() ? `Zaznaczono ${dl.toFixed(1)} s` : "Cały klip";
+  // Długość fragmentu w panelu („9,2 s z 20 s”) i czasy w dymkach nad uchwytami
+  $("zakres-tekst").replaceChildren(`${sekundy(dl)} s`, Object.assign(document.createElement("small"), {
+    textContent: przyciete() ? `z ${sekundy(dlugosc)} s` : "cały klip",
+  }));
+  $("czas-start").textContent = formatCzas(zakres.start);
+  $("czas-koniec").textContent = formatCzas(zakres.koniec);
+  $("os").classList.toggle("przyciete", przyciete());
   // Dokładne cięcie ma znaczenie tylko bez kompresji i kadru (one i tak kodują od nowa)
   $("dokladnie-wiersz").hidden = !przyciete() || rozmiarDocelowy !== null || !!kadr;
-  $("eksport-opcje").classList.toggle("animacja", animacja());
+  $("okno-odtwarzacza").classList.toggle("animacja", animacja());
   for (const b of $("formaty").children) {
     b.classList.toggle("wybrany", b.dataset.format === formatZapisu);
     b.setAttribute("aria-checked", b.dataset.format === formatZapisu);
@@ -1061,8 +1086,9 @@ function odswiezEdytor() {
   if (!infoKlipu.webp) webp.title = "Ten ffmpeg nie umie zapisać WebP";
   $("format-uwaga").textContent = animacja() ? `Zapętlony, bez dźwięku, najwyżej ${ANIMACJA_MAX} s` : "";
   $("kadruj").setAttribute("aria-pressed", kadrowanie);
-  for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
-  $("kadr-usun").disabled = !kadr;
+  $("rozmyj").setAttribute("aria-pressed", rozmywanie);
+  for (const b of $("proporcje").querySelectorAll("[data-proporcje]")) b.classList.toggle("wybrany", !!kadr && Number(b.dataset.proporcje) === proporcjeKadru);
+  $("kadr-usun").classList.toggle("wybrany", !kadr);
 
   // Rozmiary większe od (przyciętego) oryginału nie mają sensu; GIF / WebP: bez limitu albo do 10 MB
   const szacunek = animacja() ? Infinity : odtwarzany ? odtwarzany.rozmiar * (dlugosc ? dl / dlugosc : 1) : 0;
@@ -1080,7 +1106,6 @@ function odswiezEdytor() {
     }
     b.addEventListener("click", () => {
       rozmiarDocelowy = mb;
-      zamknijMenuZapisu();
       odswiezEdytor();
     });
     kontener.append(b);
@@ -1088,7 +1113,9 @@ function odswiezEdytor() {
 
   // Zmieniona wersja MP4 zastępuje oryginał, chyba że zaznaczono „Zachowaj oryginał”
   $("zachowaj-wiersz").hidden = !zmiany() || animacja();
-  odswiezPasekEdytora();
+  $("opcje-rozwijane").hidden = $("dokladnie-wiersz").hidden && $("zachowaj-wiersz").hidden;
+  $("cofnij-edycje").disabled = eksportTrwa || (!zmiany() && !$("zachowaj").checked);
+  odswiezListyPanelu();
 
   const b = $("eksportuj");
   const zaDlugi = animacja() && dl > ANIMACJA_MAX + 0.05;
@@ -1096,8 +1123,10 @@ function odswiezEdytor() {
   else if (rozmiarDocelowy !== null) b.textContent = `Zapisz jako ${rozmiarDocelowy} MB`;
   else if (kadr) b.textContent = "Zapisz wykadrowany";
   else if (przyciete()) b.textContent = "Zapisz przycięty";
-  else if (bezJednejSciezki()) b.textContent = `Zapisz bez ${bezJednejSciezki()}`;
+  else if (rozmycia.length) b.textContent = "Zapisz z rozmyciem";
+  else if (bezJednejSciezki() && !wyciszenia.length) b.textContent = `Zapisz bez ${bezJednejSciezki()}`;
   else if (glosnosciZmienione()) b.textContent = "Zapisz z nową głośnością";
+  else if (wyciszenia.length) b.textContent = "Zapisz ze ściszeniem";
   else b.textContent = "Zapisz";
   b.disabled = eksportTrwa || !zmiany() || zaDlugi;
   if (!eksportTrwa) {
@@ -1111,11 +1140,17 @@ function odswiezEdytor() {
   }
   // GIF / WebP nie mają dźwięku
   $("sciezki-dzwieku").hidden = !sciezkiGlosu.length || animacja();
+  $("pasy-rozmyc").hidden = !rozmycia.length;
   odswiezZakresSciezek();
+  ulozWyciszenia();
+  ulozPasyRozmyc();
   ustawGlosnoscNaZywo();
   odswiezGlowice();
   zapamietajEdycjeZaChwile();
 }
+
+// Sekundy z jednym miejscem po przecinku: „9,2”
+const sekundy = (t) => (Math.round(t * 10) / 10).toFixed(1).replace(".", ",");
 
 // Uchwyty i klikanie w oś
 function czasZPozycji(clientX) {
@@ -1166,6 +1201,54 @@ $("os").addEventListener("pointerdown", (e) => {
 
 $("ustaw-start").addEventListener("click", () => przesun("start", $("wideo").currentTime));
 $("ustaw-koniec").addEventListener("click", () => przesun("koniec", $("wideo").currentTime));
+
+// Skala czasu pod osią: kilka równych kresek z czasem (0:00, 0:05, 0:10…)
+function ulozSkale() {
+  const el = $("skala-czasu");
+  el.replaceChildren();
+  if (!dlugosc) return;
+  const szer = $("os").clientWidth || 600;
+  const krok = [1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600].find((k) => (szer * k) / dlugosc >= 70) || 3600;
+  for (let t = 0; t <= dlugosc + 0.001; t += krok) {
+    const n = document.createElement("span");
+    n.textContent = formatCzas(t);
+    n.style.left = `${procent(t)}%`;
+    el.append(n);
+  }
+}
+new ResizeObserver(ulozSkale).observe($("os"));
+
+// Prędkość odtwarzania (0,5× / 1× / 2×); dźwięk na żywo idzie za nią (synchronizujDzwiek)
+function ustawPredkosc(p) {
+  $("wideo").playbackRate = p;
+  for (const b of $("predkosci").children) b.classList.toggle("wybrany", Number(b.dataset.predkosc) === p);
+}
+for (const b of $("predkosci").children) b.addEventListener("click", () => ustawPredkosc(Number(b.dataset.predkosc)));
+
+// Poprzedni / następny klip z listy (z filtrem gry, jeśli wybrany)
+function klipyEdytora() {
+  return kolejnosc.filter((k) => !filtrGry || grupaKlipu(k) === filtrGry);
+}
+
+function odswiezNawigacje() {
+  const lista = klipyEdytora();
+  const i = odtwarzany ? lista.findIndex((k) => k.sciezka === odtwarzany.sciezka) : -1;
+  $("nawigacja-klipow").hidden = i < 0 || lista.length < 2;
+  $("numer-klipu").textContent = `${i + 1} / ${lista.length}`;
+  $("poprzedni-klip").disabled = i <= 0;
+  $("nastepny-klip").disabled = i < 0 || i >= lista.length - 1;
+}
+
+function klipObok(kierunek) {
+  const lista = klipyEdytora();
+  const i = odtwarzany ? lista.findIndex((k) => k.sciezka === odtwarzany.sciezka) : -1;
+  const cel = lista[i + kierunek];
+  if (i >= 0 && cel) odtworz(cel);
+}
+$("poprzedni-klip").innerHTML = ikona("wstecz");
+$("nastepny-klip").innerHTML = ikona("dalej");
+$("poprzedni-klip").addEventListener("click", () => klipObok(-1));
+$("nastepny-klip").addEventListener("click", () => klipObok(1));
 $("zachowaj").addEventListener("change", () => odswiezEdytor());
 $("resetuj").addEventListener("click", () => {
   zakres = { start: 0, koniec: dlugosc };
@@ -1332,7 +1415,8 @@ function rysujFale(s) {
   }
 }
 
-// Przeciąganie w górę / w dół = głośność; samo kliknięcie = przewinięcie w to miejsce klipu.
+// Przeciąganie w górę / w dół = głośność, w bok = zaznaczenie fragmentu do ściszenia (okienko z suwakiem);
+// samo kliknięcie = przewinięcie w to miejsce klipu.
 // Linia rusza z miejsca, w którym stoi, i idzie o tyle, o ile ruszy się myszka — niezależnie od tego,
 // gdzie na ścieżce złapano. Dawniej skakała pod kursor (złapanie przy górnej krawędzi od razu dawało
 // prawie 200%), a każde przesunięcie się układu okna w trakcie ciągnięcia zmieniało głośność.
@@ -1342,26 +1426,46 @@ function podepnijFale(s) {
     if (e.button !== 0) return;
     pole.setPointerCapture(e.pointerId);
     // Wysokość pola = 200%; mierzona raz, na początku
-    const wysokosc = pole.getBoundingClientRect().height || 44;
+    const r = pole.getBoundingClientRect();
+    const wysokosc = r.height || 44;
     const g0 = s.glosnosc;
     let y0 = e.clientY;
-    let ciagnie = false;
+    const x0 = e.clientX;
+    let ciagnie = null; // "glosnosc" (w pionie) albo "fragment" (w poziomie)
+    let zaznaczenie = null;
+    const czasX = (x) => Math.min(Math.max((x - r.left) / r.width, 0), 1) * dlugosc;
     const ruch = (m) => {
       if (!ciagnie) {
-        if (Math.abs(m.clientY - y0) < 3) return;
+        const [dx, dy] = [Math.abs(m.clientX - x0), Math.abs(m.clientY - y0)];
+        if (Math.max(dx, dy) < 3) return;
         // Ruch liczymy od chwili, gdy przeciąganie się zaczęło, żeby linia nie drgnęła o te 3 px
-        ciagnie = true;
+        ciagnie = dx > dy && dlugosc && !animacja() ? "fragment" : "glosnosc";
         y0 = m.clientY;
+        if (ciagnie === "fragment") {
+          zamknijOkienkoWyciszenia();
+          zaznaczenie = document.createElement("div");
+          zaznaczenie.className = "fala-zaznaczenie";
+          pole.insertBefore(zaznaczenie, pole.querySelector(".fala-glowica"));
+        }
       }
-      ustawGlosnosc(s, g0 + ((y0 - m.clientY) / wysokosc) * 2);
+      if (ciagnie === "glosnosc") return ustawGlosnosc(s, g0 + ((y0 - m.clientY) / wysokosc) * 2);
+      const [a, b] = [czasX(x0), czasX(m.clientX)].sort((p, q) => p - q);
+      zaznaczenie.style.left = `${procent(a)}%`;
+      zaznaczenie.style.width = `${procent(b - a)}%`;
+      zaznaczenie.dataset.od = a;
+      zaznaczenie.dataset.koniec = b;
     };
     const koniec = (k) => {
       pole.removeEventListener("pointermove", ruch);
       pole.removeEventListener("pointerup", koniec);
       pole.removeEventListener("pointercancel", koniec);
+      if (ciagnie === "fragment") {
+        const [od, doo] = [Number(zaznaczenie.dataset.od), Number(zaznaczenie.dataset.koniec)];
+        if (k.type !== "pointerup" || !(doo - od >= 0.1)) return zaznaczenie.remove();
+        return otworzOkienkoWyciszenia({ sciezka: sciezkiGlosu.indexOf(s), od, koniec: doo, indeks: null }, zaznaczenie);
+      }
       if (ciagnie || k.type !== "pointerup" || !dlugosc) return;
-      const r = pole.getBoundingClientRect();
-      const t = Math.min(Math.max((k.clientX - r.left) / r.width, 0), 1) * dlugosc;
+      const t = czasX(k.clientX);
       $("wideo").currentTime = Math.min(Math.max(t, zakres.start), Math.max(zakres.koniec - 0.05, zakres.start));
       odswiezGlowice();
     };
@@ -1380,13 +1484,17 @@ function podepnijFale(s) {
 }
 
 // Wykresy leżą dokładnie pod osią czasu: ta sama lewa krawędź i szerokość
+// (zmienne są na całej lewej kolumnie: tak samo leżą skala czasu i paski rozmyć)
 function ulozSciezki() {
   const kont = $("sciezki-dzwieku");
   const os = $("os").getBoundingClientRect();
-  const k = kont.getBoundingClientRect();
+  const k = $("studio-lewa").getBoundingClientRect();
+  const styl = getComputedStyle($("studio-lewa"));
+  const lewa = k.left + parseFloat(styl.paddingLeft || 0) + parseFloat(styl.borderLeftWidth || 0);
   if (!os.width || !k.width) return;
-  kont.style.setProperty("--lewo", `${os.left - k.left}px`);
-  kont.style.setProperty("--szer", `${os.width}px`);
+  $("studio-lewa").style.setProperty("--lewo", `${os.left - lewa}px`);
+  $("studio-lewa").style.setProperty("--szer", `${os.width}px`);
+  if (kont.hidden) return;
   for (const s of sciezkiGlosu) rysujFale(s);
 }
 new ResizeObserver(ulozSciezki).observe($("os"));
@@ -1402,7 +1510,8 @@ function odswiezZakresSciezek() {
 
 const glosnosci = () => sciezkiGlosu.map((s) => s.glosnosc);
 const glosnosciZmienione = () => glosnosci().some((g) => g !== 1);
-const zmiany = () => przyciete() || rozmiarDocelowy !== null || glosnosciZmienione() || !!kadr || animacja();
+const zmiany = () =>
+  przyciete() || rozmiarDocelowy !== null || glosnosciZmienione() || !!kadr || animacja() || wyciszenia.length > 0 || rozmycia.length > 0;
 
 function biezaceZlecenie() {
   return {
@@ -1416,69 +1525,16 @@ function biezaceZlecenie() {
     glosnosci: glosnosciZmienione() && !animacja() ? glosnosci() : [],
     kadr: kadr && { x: Math.round(kadr.x), y: Math.round(kadr.y), szer: Math.round(kadr.szer), wys: Math.round(kadr.wys) },
     format: formatZapisu,
+    wyciszenia: animacja() ? [] : wyciszenia.map((w) => ({ sciezka: w.sciezka, od: w.od, koniec: w.koniec, glosnosc: w.glosnosc })),
+    rozmycia: rozmycia.map((r) => ({
+      x: Math.round(r.x), y: Math.round(r.y), szer: Math.round(r.szer), wys: Math.round(r.wys), od: r.od, koniec: r.koniec,
+    })),
   };
 }
 
-// ---------- Edytor: pasek zapisu (układ B, 1.5.6) ----------
-// Pasek przyklejony do dołu okienka: Format / Rozmiar / Kadr / Opcje rozwijają się w górę, obok
-// „Cofnij zmiany” i „Zapisz”. Same wybory (#formaty, #rozmiary, #proporcje, przełączniki) są te same co
-// wcześniej, tylko siedzą w rozwijanych menu — przyciski paska pokazują, co jest wybrane.
-
-const NAZWY_PROPORCJI = { 0: "Dowolny", 1.7777778: "16:9", 0.5625: "9:16", 1: "1:1" };
-
-function napisWybieracza(nazwa, wartosc) {
-  const n = document.createElement("span");
-  n.className = "wybieracz-nazwa";
-  n.textContent = nazwa;
-  const w = document.createElement("span");
-  w.className = "wybieracz-wartosc";
-  w.textContent = wartosc;
-  return [n, w];
-}
-
-function ustawWybieracz(id, nazwa, wartosc) {
-  const b = $(id);
-  // Bez przebudowy, gdy nic się nie zmieniło (odswiezEdytor biegnie przy każdym ruchu uchwytu)
-  if (b.dataset.napis === `${nazwa}|${wartosc}`) return;
-  b.dataset.napis = `${nazwa}|${wartosc}`;
-  b.replaceChildren(...napisWybieracza(nazwa, wartosc));
-  b.insertAdjacentHTML("beforeend", ikona("strzalka"));
-}
-
-function odswiezPasekEdytora() {
-  ustawWybieracz("wybierz-format", "Format", formatZapisu.toUpperCase());
-  ustawWybieracz("wybierz-rozmiar", "Rozmiar", rozmiarDocelowy === null ? (animacja() ? "Bez limitu" : "Bez zmian") : `${rozmiarDocelowy} MB`);
-  ustawWybieracz("wybierz-kadr", "Kadr", kadr ? NAZWY_PROPORCJI[proporcjeKadru] || "Dowolny" : "Brak");
-  ustawWybieracz("wybierz-opcje", "Opcje", "");
-  // GIF / WebP nie mają dźwięku ani „Dokładnego cięcia” — gdy w menu nic nie zostaje, nie ma też przycisku
-  const dokladnie = !$("dokladnie-wiersz").hidden && !animacja();
-  $("opcje-rozwijane").hidden = !dokladnie && $("zachowaj-wiersz").hidden;
-  if ($("opcje-rozwijane").hidden && !$("menu-opcje").hidden) zamknijMenuZapisu();
-  for (const id of ["wybierz-format", "wybierz-rozmiar", "wybierz-kadr", "wybierz-opcje"]) $(id).disabled = eksportTrwa;
-  $("cofnij-edycje").disabled = eksportTrwa || (!zmiany() && !$("zachowaj").checked);
-}
-
-const menuZapisuOtwarte = () => [...document.querySelectorAll(".menu-zapisu")].some((m) => !m.hidden);
-
-function zamknijMenuZapisu() {
-  for (const m of document.querySelectorAll(".menu-zapisu")) m.hidden = true;
-  for (const b of document.querySelectorAll(".wybieracz")) b.setAttribute("aria-expanded", "false");
-}
-
-for (const b of document.querySelectorAll(".wybieracz")) {
-  b.addEventListener("click", () => {
-    const menu = document.getElementById(b.getAttribute("aria-controls"));
-    const otworz = menu.hidden;
-    zamknijMenuZapisu();
-    if (!otworz || eksportTrwa) return;
-    menu.hidden = false;
-    b.setAttribute("aria-expanded", "true");
-  });
-}
-// Kliknięcie gdziekolwiek poza menu je zamyka (Esc też — patrz obsługa klawiszy)
-document.addEventListener("pointerdown", (e) => {
-  if (!e.target.closest(".rozwijane")) zamknijMenuZapisu();
-});
+// ---------- Edytor: panel po prawej (układ „Studio”, 1.5.8) ----------
+// Fragment, ściszone fragmenty, rozmycia, format, rozmiar, kadr i przełączniki leżą na stałe w panelu,
+// a „Zapisz” jest na jego dole — widać go zawsze, bez przewijania.
 
 // Napis obok „Zapisz” ma najwyżej dwie linie — cały tekst (np. dłuższy błąd) jest w podpowiedzi po najechaniu
 new MutationObserver(() => {
@@ -1486,10 +1542,10 @@ new MutationObserver(() => {
   if (el.title !== el.textContent) el.title = el.textContent;
 }).observe($("eksport-info"), { childList: true, characterData: true, subtree: true });
 
-$("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij zmiany");
+$("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij wszystko");
 $("cofnij-edycje").addEventListener("click", () => {
   if (eksportTrwa) return;
-  zamknijMenuZapisu();
+  zamknijOkienkoWyciszenia();
   zakres = { start: 0, koniec: dlugosc };
   for (const s of sciezkiGlosu) {
     s.glosnosc = 1;
@@ -1497,13 +1553,503 @@ $("cofnij-edycje").addEventListener("click", () => {
   }
   kadr = null;
   kadrowanie = false;
+  wyciszenia = [];
+  rozmycia = [];
+  rozmywanie = false;
+  wybraneRozmycie = -1;
   formatZapisu = "mp4";
   rozmiarDocelowy = null;
   $("zachowaj").checked = false;
   odswiezSciezki();
   ulozKadr();
+  ulozRozmycia();
   odswiezEdytor();
 });
+
+// Listy ściszeń i rozmyć w panelu: wiersz z opisem i ✕
+function wierszListy(znak, tytul, opis, usun, wybierz, wybrany = false) {
+  const w = document.createElement("div");
+  w.className = "wiersz-listy" + (wybrany ? " wybrany" : "");
+  const z = document.createElement("span");
+  z.className = `znak ${znak}`;
+  const t = document.createElement("span");
+  t.className = "wiersz-tekst";
+  const b = document.createElement("b");
+  b.textContent = tytul;
+  t.append(b, ` ${opis}`);
+  const x = document.createElement("button");
+  x.type = "button";
+  x.className = "usun-z-listy";
+  x.innerHTML = ikona("zamknij");
+  x.title = `Usuń: ${tytul}`;
+  x.setAttribute("aria-label", x.title);
+  x.addEventListener("click", (e) => {
+    e.stopPropagation();
+    usun();
+  });
+  w.append(z, t, x);
+  if (wybierz) w.addEventListener("click", wybierz);
+  return w;
+}
+
+const nazwaSciezki = (i) => (i === null ? "Wszystkie ścieżki" : sciezkiGlosu[i]?.nazwa || "Dźwięk");
+const czasFragmentu = (od, koniec) => `${formatCzasDokladny(od)} – ${formatCzasDokladny(koniec)}`;
+// „0:05,0” — czas z dziesiątą częścią sekundy
+const formatCzasDokladny = (t) => {
+  const d = Math.round(Math.max(t, 0) * 10);
+  return `${formatCzas(Math.floor(d / 10))},${d % 10}`;
+};
+const calyKlip = (r) => r.od <= 0.01 && r.koniec >= dlugosc - 0.01;
+
+function odswiezListyPanelu() {
+  const bezDzwieku = animacja() || !sciezkiGlosu.length;
+  $("sekcja-wyciszen").hidden = !wyciszenia.length || bezDzwieku;
+  $("lista-wyciszen").replaceChildren(
+    ...wyciszenia.map((w, i) =>
+      wierszListy("zolty", nazwaSciezki(w.sciezka), `${czasFragmentu(w.od, w.koniec)} · ${Math.round(w.glosnosc * 100)}%`, () => usunWyciszenie(i)),
+    ),
+  );
+  $("sekcja-rozmyc").hidden = !rozmycia.length && !rozmywanie;
+  $("lista-rozmyc").replaceChildren(
+    ...rozmycia.map((r, i) =>
+      wierszListy(
+        "bialy",
+        `Rozmycie ${i + 1}`,
+        calyKlip(r) ? "cały klip" : czasFragmentu(r.od, r.koniec),
+        () => usunRozmycie(i),
+        () => wybierzRozmycie(i),
+        i === wybraneRozmycie,
+      ),
+    ),
+  );
+  $("podpowiedz-rozmycia").hidden = !rozmywanie || rozmycia.length > 0;
+}
+
+// ---------- Edytor: ściszanie fragmentu ścieżki ----------
+// Przeciągnięcie w bok po wykresie ścieżki zaznacza fragment, a okienko nad nim pyta, o ile go ściszyć
+// (suwak 0–100%). Ściszony fragment to żółte pole w paski na ścieżce: brzegi da się przeciągać, kliknięcie
+// otwiera okienko jeszcze raz, ✕ usuwa. Słychać to od razu (ustawGlosnoscNaZywo), a zapis ścisza tylko tę ścieżkę.
+
+let edycjaWyciszenia = null; // { sciezka, od, koniec, indeks (null = nowe) } — co pokazuje okienko
+
+function otworzOkienkoWyciszenia(e, nad) {
+  edycjaWyciszenia = e;
+  const w = e.indeks === null ? null : wyciszenia[e.indeks];
+  $("wyciszenie-opis").textContent = `${nazwaSciezki(e.sciezka)} · ${czasFragmentu(e.od, e.koniec)} (${sekundy(e.koniec - e.od)} s)`;
+  $("wyciszenie-suwak").value = String(Math.round((w ? w.glosnosc : 0) * 100));
+  odswiezSuwakWyciszenia();
+  $("wyciszenie-usun").hidden = !w;
+  $("wyciszenie-wszystkie").hidden = sciezkiGlosu.length < 2 || e.sciezka === null;
+  const o = $("okienko-wyciszenia");
+  o.hidden = false;
+  // Nad zaznaczeniem, na środku; przy brzegach okna dosunięte do środka
+  const r = nad.getBoundingClientRect();
+  const { width, height } = o.getBoundingClientRect();
+  const x = Math.min(Math.max(r.left + r.width / 2 - width / 2, 8), innerWidth - width - 8);
+  const y = r.top - height - 10 >= 48 ? r.top - height - 10 : Math.min(r.bottom + 10, innerHeight - height - 8);
+  Object.assign(o.style, { left: `${x}px`, top: `${y}px` });
+  $("wyciszenie-suwak").focus();
+}
+
+function zamknijOkienkoWyciszenia() {
+  $("okienko-wyciszenia").hidden = true;
+  edycjaWyciszenia = null;
+  for (const z of document.querySelectorAll(".fala-zaznaczenie")) z.remove();
+}
+
+function odswiezSuwakWyciszenia() {
+  const p = Number($("wyciszenie-suwak").value);
+  $("wyciszenie-procent").textContent = p === 0 ? "0% · cisza" : `${p}%`;
+  $("wyciszenie-suwak").style.setProperty("--wypelnienie", `${p}%`);
+}
+
+function zastosujWyciszenie(naWszystkich = false) {
+  const e = edycjaWyciszenia;
+  if (!e) return;
+  const glosnosc = Number($("wyciszenie-suwak").value) / 100;
+  const nowe = { sciezka: naWszystkich ? null : e.sciezka, od: e.od, koniec: e.koniec, glosnosc };
+  if (e.indeks === null) wyciszenia.push(nowe);
+  else wyciszenia[e.indeks] = nowe;
+  // 100% = bez ściszenia
+  if (glosnosc >= 0.999) wyciszenia.splice(e.indeks === null ? wyciszenia.length - 1 : e.indeks, 1);
+  zamknijOkienkoWyciszenia();
+  odswiezEdytor();
+}
+
+function usunWyciszenie(i) {
+  wyciszenia.splice(i, 1);
+  zamknijOkienkoWyciszenia();
+  odswiezEdytor();
+}
+
+$("wyciszenie-suwak").addEventListener("input", odswiezSuwakWyciszenia);
+$("wyciszenie-zastosuj").addEventListener("click", () => zastosujWyciszenie());
+$("wyciszenie-wszystkie").addEventListener("click", () => zastosujWyciszenie(true));
+$("wyciszenie-usun").addEventListener("click", () => edycjaWyciszenia && usunWyciszenie(edycjaWyciszenia.indeks));
+$("okienko-wyciszenia").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    zastosujWyciszenie();
+  }
+});
+// Kliknięcie obok okienka je zamyka (bez zmian)
+document.addEventListener("pointerdown", (e) => {
+  if (!$("okienko-wyciszenia").hidden && !e.target.closest("#okienko-wyciszenia")) zamknijOkienkoWyciszenia();
+});
+
+// Żółte pola na ścieżkach i kreski pod osią czasu
+function ulozWyciszenia() {
+  const bezDzwieku = animacja();
+  $("os").querySelectorAll(".os-wyciszenie").forEach((z) => z.remove());
+  sciezkiGlosu.forEach((s, i) => {
+    s.pole.querySelectorAll(".wyciszenie").forEach((z) => z.remove());
+    if (bezDzwieku) return;
+    wyciszenia.forEach((w, n) => {
+      if (w.sciezka !== null && w.sciezka !== i) return;
+      const el = document.createElement("div");
+      el.className = "wyciszenie" + (w.glosnosc === 0 ? " cisza" : "");
+      el.style.left = `${procent(w.od)}%`;
+      el.style.width = `${procent(w.koniec - w.od)}%`;
+      el.title = `${nazwaSciezki(w.sciezka)}: ${Math.round(w.glosnosc * 100)}% od ${formatCzasDokladny(w.od)} do ${formatCzasDokladny(w.koniec)} — kliknij, żeby zmienić`;
+      const napis = document.createElement("span");
+      napis.className = "wyciszenie-napis";
+      napis.textContent = `${Math.round(w.glosnosc * 100)}% · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+      const x = document.createElement("button");
+      x.type = "button";
+      x.className = "wyciszenie-x";
+      x.innerHTML = ikona("zamknij");
+      x.title = "Usuń ściszenie";
+      x.setAttribute("aria-label", x.title);
+      x.addEventListener("pointerdown", (e) => e.stopPropagation());
+      x.addEventListener("click", (e) => {
+        e.stopPropagation();
+        usunWyciszenie(n);
+      });
+      napis.append(x);
+      el.append(napis);
+      // W trakcie przeciągania pole tylko się przesuwa (przebudowa zgubiłaby przeciągany uchwyt)
+      const polozenie = () => {
+        el.style.left = `${procent(w.od)}%`;
+        el.style.width = `${procent(w.koniec - w.od)}%`;
+        napis.firstChild.textContent = `${Math.round(w.glosnosc * 100)}% · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+        ustawGlosnoscNaZywo();
+      };
+      for (const strona of ["od", "koniec"]) {
+        const u = document.createElement("span");
+        u.className = `ucho ${strona === "od" ? "lewe" : "prawe"}`;
+        u.addEventListener("pointerdown", (e) => ciagnijBrzeg(e, u, s.pole, w, strona, polozenie, odswiezEdytor));
+        el.append(u);
+      }
+      el.addEventListener("pointerdown", (e) => e.stopPropagation());
+      el.addEventListener("click", (e) => {
+        if (e.target.closest(".ucho, .wyciszenie-x")) return;
+        otworzOkienkoWyciszenia({ sciezka: w.sciezka, od: w.od, koniec: w.koniec, indeks: n }, el);
+      });
+      s.pole.insertBefore(el, s.pole.querySelector(".fala-glowica"));
+    });
+  });
+  if (bezDzwieku) return;
+  for (const w of wyciszenia) {
+    const k = document.createElement("div");
+    k.className = "os-wyciszenie";
+    k.style.left = `${procent(w.od)}%`;
+    k.style.width = `${procent(w.koniec - w.od)}%`;
+    $("os").append(k);
+  }
+}
+
+// Przeciąganie brzegu fragmentu (ściszenia albo rozmycia) wzdłuż `pole` (cała szerokość = cały klip)
+function ciagnijBrzeg(e, uchwyt, pole, obiekt, strona, poRuchu, naKoniec = poRuchu) {
+  if (e.button !== 0) return;
+  e.stopPropagation();
+  e.preventDefault();
+  uchwyt.setPointerCapture(e.pointerId);
+  const r = pole.getBoundingClientRect();
+  const ruch = (m) => {
+    const t = Math.min(Math.max((m.clientX - r.left) / r.width, 0), 1) * dlugosc;
+    if (strona === "od") obiekt.od = Math.min(t, obiekt.koniec - 0.2);
+    else obiekt.koniec = Math.max(t, obiekt.od + 0.2);
+    obiekt.od = Math.max(obiekt.od, 0);
+    obiekt.koniec = Math.min(obiekt.koniec, dlugosc);
+    $("wideo").currentTime = strona === "od" ? obiekt.od : obiekt.koniec;
+    poRuchu();
+  };
+  const koniec = () => {
+    uchwyt.removeEventListener("pointermove", ruch);
+    uchwyt.removeEventListener("pointerup", koniec);
+    uchwyt.removeEventListener("pointercancel", koniec);
+    naKoniec();
+  };
+  uchwyt.addEventListener("pointermove", ruch);
+  uchwyt.addEventListener("pointerup", koniec);
+  uchwyt.addEventListener("pointercancel", koniec);
+}
+
+// Głośność ścieżki `i` w chwili `t`: suwak ścieżki razy ściszone fragmenty (brzegi łagodne, 20 ms — jak w zapisie)
+function wzmocnienie(i, t) {
+  let g = glosnosci()[i] ?? 1;
+  for (const w of wyciszenia) {
+    if (w.sciezka !== null && w.sciezka !== i) continue;
+    const f = Math.min(Math.max(Math.min(t - w.od, w.koniec - t) / 0.02, 0), 1);
+    g *= 1 - (1 - w.glosnosc) * f;
+  }
+  return g;
+}
+
+// ---------- Edytor: rozmycie prostokątem ----------
+// Przycisk z kropelką (albo B) włącza rysowanie: przeciągnij po obrazie, żeby dodać prostokąt. Prostokąt
+// przesuwa się za środek, rogi zmieniają rozmiar; kliknięcie obok chowa ramkę (zostaje samo rozmycie).
+// Rozmycie jest mocne i gładkie, z miękkimi brzegami — ta sama siła co w zapisie (edycja.rs: sila_rozmycia).
+// Sekundy: biały pasek pod osią czasu (na start cały klip).
+
+const silaRozmycia = (h) => Math.round(Math.max(h, 360) / 40);
+// Pas miękkiego brzegu na zewnątrz prostokąta (jak w edycja.rs: filtr_rozmyc)
+const brzegRozmycia = (h) => (Math.round(Math.max(h, 360) / 45) + 1) & ~1;
+
+function przelaczRozmywanie(wlacz = !rozmywanie) {
+  if (wPelnym()) return;
+  if (wlacz && !wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — rozmycie niedostępne");
+  rozmywanie = wlacz;
+  if (rozmywanie) {
+    $("wideo").pause();
+    if (kadrowanie) {
+      kadrowanie = false;
+      ulozKadr();
+    }
+  }
+  ulozRozmycia();
+  odswiezEdytor();
+}
+
+function wybierzRozmycie(i) {
+  wybraneRozmycie = i;
+  ulozRozmycia();
+  odswiezListyPanelu();
+  ulozPasyRozmyc();
+}
+
+function usunRozmycie(i) {
+  rozmycia.splice(i, 1);
+  wybraneRozmycie = -1;
+  ulozRozmycia();
+  odswiezEdytor();
+}
+
+// Prostokąt w granicach obrazu, najmniej 16 px
+function poprawRozmycie(r) {
+  const [w, h] = wymiaryKlipu();
+  const szer = Math.min(Math.max(r.szer, 16), w);
+  const wys = Math.min(Math.max(r.wys, 16), h);
+  return { ...r, szer, wys, x: Math.min(Math.max(r.x, 0), w - szer), y: Math.min(Math.max(r.y, 0), h - wys) };
+}
+
+function ulozRozmycia() {
+  const warstwa = $("rozmycia-warstwa");
+  const p = prostokatObrazu();
+  warstwa.hidden = !p || (!rozmycia.length && !rozmywanie);
+  warstwa.classList.toggle("rysowanie", rozmywanie);
+  warstwa.classList.toggle("nieaktywna", kadrowanie);
+  if (warstwa.hidden) return warstwa.replaceChildren();
+  Object.assign(warstwa.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.szer}px`, height: `${p.wys}px` });
+  const h = wymiaryKlipu()[1];
+  const sila = silaRozmycia(h) * p.skala;
+  const brzeg = brzegRozmycia(h) * p.skala;
+  // Elementy przebudowujemy tylko przy zmianie ich liczby (przeciąganie przesuwa istniejące)
+  if (warstwa.childElementCount !== rozmycia.length * 2) {
+    warstwa.replaceChildren();
+    rozmycia.forEach((_, i) => {
+      const efekt = document.createElement("div");
+      efekt.className = "rozmycie";
+      const ramka = document.createElement("div");
+      ramka.className = "rozmycie-ramka";
+      ramka.dataset.i = i;
+      ramka.innerHTML =
+        '<span class="rozmycie-uchwyt" data-u="nw"></span><span class="rozmycie-uchwyt" data-u="ne"></span>' +
+        '<span class="rozmycie-uchwyt" data-u="sw"></span><span class="rozmycie-uchwyt" data-u="se"></span><span class="rozmycie-etykieta"></span>';
+      ramka.addEventListener("pointerdown", (e) => ciagnijRozmycie(e, i));
+      warstwa.append(efekt, ramka);
+    });
+  }
+  rozmycia.forEach((r, i) => {
+    const [efekt, ramka] = [warstwa.children[i * 2], warstwa.children[i * 2 + 1]];
+    Object.assign(efekt.style, {
+      left: `${r.x * p.skala - brzeg}px`,
+      top: `${r.y * p.skala - brzeg}px`,
+      width: `${r.szer * p.skala + 2 * brzeg}px`,
+      height: `${r.wys * p.skala + 2 * brzeg}px`,
+    });
+    efekt.style.setProperty("--sila", `${sila.toFixed(1)}px`);
+    efekt.style.setProperty("--brzeg", `${brzeg.toFixed(1)}px`);
+    Object.assign(ramka.style, { left: `${r.x * p.skala}px`, top: `${r.y * p.skala}px`, width: `${r.szer * p.skala}px`, height: `${r.wys * p.skala}px` });
+    ramka.classList.toggle("wybrana", i === wybraneRozmycie);
+    ramka.querySelector(".rozmycie-etykieta").textContent = `Rozmycie · ${calyKlip(r) ? "cały klip" : `${formatCzas(r.od)}–${formatCzas(r.koniec)}`}`;
+  });
+  odswiezWidocznoscRozmyc();
+}
+
+// Rozmycie widać tylko w swoich sekundach (wybrane — z ramką — zawsze, żeby dało się je przesuwać)
+function odswiezWidocznoscRozmyc() {
+  const warstwa = $("rozmycia-warstwa");
+  if (warstwa.hidden || !rozmycia.length) return;
+  const t = $("wideo").currentTime;
+  rozmycia.forEach((r, i) => {
+    const efekt = warstwa.children[i * 2];
+    if (efekt) efekt.classList.toggle("poza-czasem", t < r.od || t > r.koniec);
+  });
+}
+
+// Płynne włączanie i wyłączanie rozmycia w trakcie odtwarzania (timeupdate jest za rzadki)
+function petlaRozmyc() {
+  if ($("wideo").paused || !rozmycia.length) return;
+  odswiezWidocznoscRozmyc();
+  requestAnimationFrame(petlaRozmyc);
+}
+$("wideo").addEventListener("play", () => requestAnimationFrame(petlaRozmyc));
+
+// Przesuwanie (środek) i zmiana rozmiaru (rogi) prostokąta
+function ciagnijRozmycie(e, i) {
+  if (e.button !== 0 || kadrowanie) return;
+  e.preventDefault();
+  e.stopPropagation();
+  const p = prostokatObrazu();
+  if (!p) return;
+  if (wybraneRozmycie !== i) wybierzRozmycie(i);
+  const u = e.target.dataset.u || "";
+  const start = { ...rozmycia[i] };
+  const [x0, y0] = [e.clientX, e.clientY];
+  const el = e.currentTarget;
+  el.setPointerCapture(e.pointerId);
+  const ruch = (m) => {
+    const dx = (m.clientX - x0) / p.skala, dy = (m.clientY - y0) / p.skala;
+    const r = { ...start };
+    if (!u) {
+      r.x += dx;
+      r.y += dy;
+    } else {
+      if (u.includes("w")) [r.x, r.szer] = [start.x + Math.min(dx, start.szer - 16), start.szer - Math.min(dx, start.szer - 16)];
+      if (u.includes("e")) r.szer = start.szer + dx;
+      if (u.includes("n")) [r.y, r.wys] = [start.y + Math.min(dy, start.wys - 16), start.wys - Math.min(dy, start.wys - 16)];
+      if (u.includes("s")) r.wys = start.wys + dy;
+      const [w, h] = wymiaryKlipu();
+      if (r.x < 0) [r.szer, r.x] = [r.szer + r.x, 0];
+      if (r.y < 0) [r.wys, r.y] = [r.wys + r.y, 0];
+      r.szer = Math.min(r.szer, w - r.x);
+      r.wys = Math.min(r.wys, h - r.y);
+    }
+    rozmycia[i] = poprawRozmycie(r);
+    ulozRozmycia();
+  };
+  const koniec = () => {
+    el.removeEventListener("pointermove", ruch);
+    el.removeEventListener("pointerup", koniec);
+    el.removeEventListener("pointercancel", koniec);
+    odswiezEdytor();
+  };
+  el.addEventListener("pointermove", ruch);
+  el.addEventListener("pointerup", koniec);
+  el.addEventListener("pointercancel", koniec);
+}
+
+// Rysowanie nowego prostokąta (w trybie rozmywania)
+$("rozmycia-warstwa").addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !rozmywanie || e.target.closest(".rozmycie-ramka")) return;
+  e.preventDefault();
+  const p = prostokatObrazu();
+  if (!p) return;
+  const warstwa = $("rozmycia-warstwa");
+  const r0 = warstwa.getBoundingClientRect();
+  const punkt = (m) => [(m.clientX - r0.left) / p.skala, (m.clientY - r0.top) / p.skala];
+  const [ax, ay] = punkt(e);
+  warstwa.setPointerCapture(e.pointerId);
+  let i = -1;
+  const ruch = (m) => {
+    const [bx, by] = punkt(m);
+    if (i < 0 && Math.hypot(bx - ax, by - ay) * p.skala < 6) return;
+    const r = poprawRozmycie({ x: Math.min(ax, bx), y: Math.min(ay, by), szer: Math.abs(bx - ax), wys: Math.abs(by - ay), od: 0, koniec: dlugosc });
+    if (i < 0) {
+      rozmycia.push(r);
+      i = rozmycia.length - 1;
+      wybraneRozmycie = i;
+    } else rozmycia[i] = r;
+    ulozRozmycia();
+  };
+  const koniec = () => {
+    warstwa.removeEventListener("pointermove", ruch);
+    warstwa.removeEventListener("pointerup", koniec);
+    warstwa.removeEventListener("pointercancel", koniec);
+    if (i >= 0) odswiezEdytor();
+  };
+  warstwa.addEventListener("pointermove", ruch);
+  warstwa.addEventListener("pointerup", koniec);
+  warstwa.addEventListener("pointercancel", koniec);
+});
+// Kliknięcie w obraz poza prostokątami chowa ramkę wybranego
+$("scena").addEventListener("pointerdown", (e) => {
+  if (wybraneRozmycie >= 0 && !e.target.closest(".rozmycie-ramka")) wybierzRozmycie(-1);
+});
+$("rozmyj").innerHTML = ikona("rozmycie");
+$("rozmyj").addEventListener("click", () => przelaczRozmywanie());
+
+// Paski rozmyć pod osią czasu: ta sama szerokość co oś; brzegi zmieniają sekundy, środek przesuwa całość
+function ulozPasyRozmyc() {
+  const kont = $("pasy-rozmyc");
+  if (kont.children.length !== rozmycia.length) {
+    kont.replaceChildren();
+    rozmycia.forEach((_, i) => {
+      const wiersz = document.createElement("div");
+      wiersz.className = "pas-rozmycia";
+      wiersz.innerHTML =
+        `<div class="sciezka-opis"><span>Rozmycie ${i + 1}</span></div>` +
+        '<div class="pas"><div class="pas-zakres"><span class="ucho lewe"></span><span class="pas-czas"></span><span class="ucho prawe"></span></div></div><div></div>';
+      const pas = wiersz.querySelector(".pas");
+      const [lewe, prawe] = wiersz.querySelectorAll(".ucho");
+      lewe.addEventListener("pointerdown", (e) => ciagnijBrzeg(e, lewe, pas, rozmycia[i], "od", poZmianieCzasuRozmycia));
+      prawe.addEventListener("pointerdown", (e) => ciagnijBrzeg(e, prawe, pas, rozmycia[i], "koniec", poZmianieCzasuRozmycia));
+      wiersz.querySelector(".pas-zakres").addEventListener("pointerdown", (e) => przesunPasRozmycia(e, pas, i));
+      kont.append(wiersz);
+    });
+  }
+  rozmycia.forEach((r, i) => {
+    const wiersz = kont.children[i];
+    const z = wiersz.querySelector(".pas-zakres");
+    z.style.left = `${procent(r.od)}%`;
+    z.style.width = `${procent(r.koniec - r.od)}%`;
+    wiersz.querySelector(".pas-czas").textContent = `${formatCzas(r.od)} – ${formatCzas(r.koniec)}`;
+    wiersz.classList.toggle("wybrany", i === wybraneRozmycie);
+  });
+}
+
+function poZmianieCzasuRozmycia() {
+  ulozPasyRozmyc();
+  ulozRozmycia();
+  odswiezListyPanelu();
+  zapamietajEdycjeZaChwile();
+}
+
+function przesunPasRozmycia(e, pas, i) {
+  if (e.button !== 0 || e.target.closest(".ucho")) return;
+  e.preventDefault();
+  wybierzRozmycie(i);
+  const el = e.currentTarget;
+  el.setPointerCapture(e.pointerId);
+  const r = pas.getBoundingClientRect();
+  const start = { ...rozmycia[i] };
+  const x0 = e.clientX;
+  const ruch = (m) => {
+    const dl = start.koniec - start.od;
+    const od = Math.min(Math.max(start.od + ((m.clientX - x0) / r.width) * dlugosc, 0), dlugosc - dl);
+    Object.assign(rozmycia[i], { od, koniec: od + dl });
+    $("wideo").currentTime = od;
+    poZmianieCzasuRozmycia();
+  };
+  const koniec = () => {
+    el.removeEventListener("pointermove", ruch);
+    el.removeEventListener("pointerup", koniec);
+    odswiezEdytor();
+  };
+  el.addEventListener("pointermove", ruch);
+  el.addEventListener("pointerup", koniec);
+}
 
 // ---------- Edytor: zapamiętane zmiany każdego klipu ----------
 // Po wyjściu z edytora zmiany klipu (zaznaczenie, głośność ścieżek, kadr z proporcjami, format, rozmiar,
@@ -1535,14 +2081,12 @@ function piszPamiecEdycji(e) {
 
 function wczytajEdycje(klip) {
   edytowany = klip.sciezka;
-  przywrocono = false;
   const zapis = czytajPamiecEdycji()[klip.sciezka];
   const pasuje = zapis && zapis.plik === klip.rozmiar;
   if (zapis && !pasuje) zapomnijEdycje(klip.sciezka, false);
   const { plik, czas, zakres: z, ...reszta } = pasuje ? zapis : {};
   doPrzywrocenia = reszta;
   zapamietaneZakres = Array.isArray(z) && z.length === 2 ? { start: Number(z[0]) || 0, koniec: Number(z[1]) || 0 } : null;
-  if (pasuje) przywrocono = true;
 }
 
 // Zaznaczenie po wczytaniu długości klipu: zapamiętane (w granicach klipu) albo cały klip
@@ -1585,16 +2129,27 @@ function przywrocEdycje() {
     const k = p.kadr;
     if (k && [k.x, k.y, k.szer, k.wys].every(Number.isFinite)) {
       proporcjeKadru = Number(k.proporcje) || 0;
-      for (const b of $("proporcje").children) b.classList.toggle("wybrany", Number(b.dataset.proporcje) === proporcjeKadru);
-      kadr = poprawKadr({ x: k.x, y: k.y, szer: k.szer, wys: k.wys });
+        kadr = poprawKadr({ x: k.x, y: k.y, szer: k.szer, wys: k.wys });
       kadrowanie = false;
       ulozKadr();
     }
     delete p.kadr;
   }
-  if (przywrocono && !Object.keys(p).length && dlugosc) {
-    przywrocono = false;
-    dymek("Przywrócono zmiany z ostatniej edycji tego klipu");
+  // Ściszenia — gdy wiadomo, ile ścieżek ma klip; rozmycia — gdy znany jest rozmiar obrazu
+  if ("wyciszenia" in p && infoKlipu !== INFO_DOMYSLNE && dlugosc) {
+    const lista = Array.isArray(p.wyciszenia) ? p.wyciszenia : [];
+    wyciszenia = lista
+      .filter((w) => w && (w.sciezka === null || (Number.isInteger(w.sciezka) && w.sciezka < sciezkiGlosu.length)) && w.koniec > w.od)
+      .map((w) => ({ sciezka: w.sciezka, od: Math.max(Number(w.od) || 0, 0), koniec: Math.min(Number(w.koniec) || 0, dlugosc), glosnosc: Math.min(Math.max(Number(w.glosnosc) || 0, 0), 1) }));
+    delete p.wyciszenia;
+  }
+  if ("rozmycia" in p && wymiaryKlipu()[0] && dlugosc) {
+    const lista = Array.isArray(p.rozmycia) ? p.rozmycia : [];
+    rozmycia = lista
+      .filter((r) => r && [r.x, r.y, r.szer, r.wys, r.od, r.koniec].every(Number.isFinite))
+      .map((r) => poprawRozmycie({ x: r.x, y: r.y, szer: r.szer, wys: r.wys, od: Math.max(r.od, 0), koniec: Math.min(r.koniec, dlugosc) }));
+    delete p.rozmycia;
+    ulozRozmycia();
   }
 }
 
@@ -1607,6 +2162,8 @@ function biezaceEdycje() {
     format: animacja() ? formatZapisu : null,
     mb: rozmiarDocelowy,
     zachowaj: $("zachowaj").checked || null,
+    wyciszenia: wyciszenia.length ? wyciszenia.map((w) => ({ ...w })) : null,
+    rozmycia: rozmycia.length ? rozmycia.map((r) => ({ ...r })) : null,
     // To, co jeszcze czeka na wczytanie klipu, zostaje takie, jak było zapamiętane
     ...doPrzywrocenia,
   };
@@ -1746,7 +2303,6 @@ for (const b of $("formaty").children) {
       v.currentTime = zakres.start;
       dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
     }
-    zamknijMenuZapisu();
     odswiezEdytor();
   });
 }
@@ -1820,25 +2376,27 @@ function przelaczKadrowanie() {
   if (!wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — kadrowanie niedostępne");
   kadrowanie = !kadrowanie;
   if (kadrowanie && !kadr) kadr = kadrNaSrodku();
-  if (kadrowanie) $("wideo").pause();
+  if (kadrowanie) {
+    $("wideo").pause();
+    rozmywanie = false;
+  }
   ulozKadr();
+  ulozRozmycia();
   odswiezEdytor();
 }
 $("kadruj").innerHTML = ikona("kadr");
 $("kadruj").addEventListener("click", przelaczKadrowanie);
 $("kadr-usun").addEventListener("click", () => {
-  zamknijMenuZapisu();
   kadr = null;
   kadrowanie = false;
   ulozKadr();
+  ulozRozmycia();
   odswiezEdytor();
 });
-for (const b of $("proporcje").children) {
+for (const b of $("proporcje").querySelectorAll("[data-proporcje]")) {
   b.addEventListener("click", () => {
     proporcjeKadru = Number(b.dataset.proporcje);
-    for (const x of $("proporcje").children) x.classList.toggle("wybrany", x === b);
-    zamknijMenuZapisu();
-    // Wybór proporcji w menu „Kadr” bez ramki = zacznij kadrować w tych proporcjach
+    // Wybór proporcji w panelu bez ramki = zacznij kadrować w tych proporcjach
     if (!kadr) return przelaczKadrowanie();
     if (!kadrowanie && !wPelnym()) {
       kadrowanie = true;
@@ -1908,10 +2466,14 @@ $("kadr").addEventListener("pointerdown", (e) => {
   el.addEventListener("pointermove", ruch);
   el.addEventListener("pointerup", koniec);
 });
-new ResizeObserver(ulozKadr).observe($("scena"));
+new ResizeObserver(() => {
+  ulozKadr();
+  ulozRozmycia();
+}).observe($("scena"));
 document.addEventListener("fullscreenchange", () =>
   requestAnimationFrame(() => {
     ulozKadr();
+    ulozRozmycia();
     ulozSciezki();
   }),
 );
@@ -1962,7 +2524,22 @@ function zatrzymajDzwiekNaZywo() {
 function ustawGlosnoscNaZywo(odRazu = false) {
   if (!dzwiek.sciezki.length || !dzwiek.ctx) return;
   const g = glosnosci();
+  const v = $("wideo");
   dzwiek.sciezki.forEach((s, i) => {
+    // Ścieżka ze ściszonymi fragmentami: głośność rozpisana z góry na oś czasu kontekstu dźwięku
+    // (dokładnie na brzegach fragmentów); po przewinięciu, pauzie albo zmianie prędkości — od nowa
+    const swoje = animacja() ? [] : wyciszenia.filter((w) => w.sciezka === null || w.sciezka === i);
+    if (swoje.length || s.zaplanowane) {
+      const teraz = dzwiek.ctx.currentTime;
+      const t = v.currentTime;
+      s.g.gain.cancelScheduledValues(teraz);
+      s.g.gain.setValueAtTime(animacja() ? g[i] ?? 1 : wzmocnienie(i, t), teraz);
+      s.zaplanowane = swoje.length > 0;
+      if (!swoje.length || v.paused) return;
+      const punkty = swoje.flatMap((w) => [w.od, w.od + 0.02, w.koniec - 0.02, w.koniec]).filter((p) => p > t).sort((a, b) => a - b);
+      for (const p of punkty) s.g.gain.linearRampToValueAtTime(wzmocnienie(i, p), teraz + (p - t) / (v.playbackRate || 1));
+      return;
+    }
     const cel = g[i] ?? 1;
     // Krótkie wygładzenie zamiast skoku — bez trzasków przy przesuwaniu suwaka
     if (odRazu) s.g.gain.value = cel;
@@ -1988,7 +2565,10 @@ function synchronizujDzwiek(wymus = false) {
 }
 
 for (const zd of ["play", "playing", "pause", "seeked", "ratechange"]) {
-  $("wideo").addEventListener(zd, () => synchronizujDzwiek(zd !== "pause"));
+  $("wideo").addEventListener(zd, () => {
+    synchronizujDzwiek(zd !== "pause");
+    if (wyciszenia.length) ustawGlosnoscNaZywo();
+  });
 }
 $("wideo").addEventListener("seeking", () => dzwiek.sciezki.forEach((s) => s.a.pause()));
 $("wideo").addEventListener("timeupdate", () => dzwiek.sciezki.length && synchronizujDzwiek());
@@ -2037,7 +2617,7 @@ let ostatniEksport = null;
 // Zapisuje wersję według zlecenia (z paskiem postępu); zwraca nowy klip albo rzuca błąd
 async function eksportujTeraz(klip, zlecenie) {
   $("wideo").pause();
-  zamknijMenuZapisu();
+  zamknijOkienkoWyciszenia();
   eksportTrwa = true;
   $("postep").hidden = false;
   $("postep-pasek").style.width = "0%";
@@ -2220,8 +2800,13 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (nasluchSkrotu) return;
-  if (e.key === "Escape" && menuZapisuOtwarte()) {
-    zamknijMenuZapisu();
+  if (e.key === "Escape" && !$("okienko-wyciszenia").hidden) {
+    zamknijOkienkoWyciszenia();
+    return;
+  }
+  if (e.key === "Escape" && !$("odtwarzacz").hidden && !wPelnym() && (rozmywanie || wybraneRozmycie >= 0)) {
+    if (rozmywanie) przelaczRozmywanie(false);
+    else wybierzRozmycie(-1);
     return;
   }
   if (e.key === "Escape") {
@@ -2237,11 +2822,17 @@ document.addEventListener("keydown", (e) => {
     e.preventDefault();
     przelaczPelnyEkran();
   } else if (!$("odtwarzacz").hidden && !e.target.closest("input, select, textarea, .uchwyt") && !e.ctrlKey && !e.altKey) {
-    // ← / → o 5 s, , / . (czyli < / >) o jedną klatkę, C = kadrowanie, [ / ] = poprzedni / następny znacznik
+    // ← / → o 5 s, , / . (czyli < / >) o jedną klatkę, C = kadrowanie, B = rozmycie, I / O = początek / koniec
+    // fragmentu, [ / ] = poprzedni / następny znacznik, Delete = usuń wybrane rozmycie
+    if (!$("okienko-wyciszenia").hidden) return;
     if (e.key === "ArrowLeft" || e.key === "ArrowRight") przewin(e.key === "ArrowLeft" ? -5 : 5);
     else if (e.key === "," || e.key === "<") klatka(-1);
     else if (e.key === "." || e.key === ">") klatka(1);
     else if (e.key === "c" || e.key === "C") przelaczKadrowanie();
+    else if (e.key === "b" || e.key === "B") przelaczRozmywanie();
+    else if (e.key === "i" || e.key === "I") przesun("start", $("wideo").currentTime);
+    else if (e.key === "o" || e.key === "O") przesun("koniec", $("wideo").currentTime);
+    else if ((e.key === "Delete" || e.key === "Backspace") && wybraneRozmycie >= 0) usunRozmycie(wybraneRozmycie);
     else if (e.key === "[" || e.key === "]") znacznikObok(e.key === "[" ? -1 : 1);
     else return;
     e.preventDefault();
@@ -2861,11 +3452,16 @@ function odswiezPrzyciskZapisu() {
 
 $("odswiez").innerHTML = ikona("odswiez");
 $("otworz-folder").innerHTML = zIkona("folder", "Folder");
-$("odtw-kopiuj").innerHTML = zIkona("kopiuj", "Kopiuj");
-$("odtw-kopiuj").title = "Kopiuj plik klipu (Ctrl+C) — potem Ctrl+V w Discordzie";
-$("odtw-folder").innerHTML = zIkona("folder", "Pokaż w folderze");
-$("odtw-usun").innerHTML = zIkona("kosz", "Usuń");
-$("odtw-zamknij").innerHTML = ikona("zamknij");
+for (const [id, ik, tytul] of [
+  ["odtw-kopiuj", "kopiuj", "Kopiuj plik klipu (Ctrl+C) — potem Ctrl+V w Discordzie"],
+  ["odtw-folder", "folder", "Pokaż w folderze"],
+  ["odtw-usun", "kosz", "Usuń"],
+]) {
+  $(id).innerHTML = ikona(ik);
+  $(id).title = tytul;
+  $(id).setAttribute("aria-label", tytul);
+}
+$("odtw-zamknij").innerHTML = zIkona("wstecz", "Klipy");
 $("pusto-ikona").innerHTML = ikona("film");
 $("wynik-ikona").innerHTML = ikona("przeciagnij");
 odswiezPrzyciskGraj();

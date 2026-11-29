@@ -360,12 +360,6 @@ select option { background: #0a0a0a; }
 /* Miejsce na pasek przewijania zarezerwowane na stałe: bez tego przy niektórych wysokościach okna pasek
    pojawiał się i znikał w kółko (z paskiem węższe wideo mieści się bez przewijania, bez paska szersze już nie),
    a całe okienko skakało o szerokość paska (1.5.4) */
-.okno-odtwarzacza { max-height: calc(100vh - 60px); overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable both-edges; }
-.okno-odtwarzacza::-webkit-scrollbar { width: 10px; }
-.okno-odtwarzacza::-webkit-scrollbar-thumb { background: #1f1f1f; border-radius: 10px; border: 3px solid #050505; }
-.okno-odtwarzacza .pasek { flex-wrap: wrap; }
-.okno-odtwarzacza .pasek > div:first-child { min-width: 0; flex: 1 1 200px; }
-.okno-odtwarzacza .pasek .pomoc { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .okno-odtwarzacza video { display: block; width: 100%; max-height: calc(100vh - 380px); min-height: 160px; background: #000; cursor: pointer; }
 
 /* Oś czasu z uchwytami przycinania */
@@ -1027,65 +1021,7 @@ p.beka-ostrzezenie.tylko-prosty { margin: 4px 0 0; font-size: 13px; }
 #widok-ustawienia.nerd .tylko-prosty { display: none; }
 .znaczek-beka { display: inline-block; margin-left: 6px; padding: 1px 7px; border: 1px solid var(--ramka-pola); border-radius: 999px; font-size: 11px; color: var(--pomoc); vertical-align: middle; }
 
-/* ---------- Edytor: układ B (1.5.6) ----------
-   Sterowanie w dwóch rzędach: przyciski, czas i przycinanie u góry, oś czasu pod nimi — wyrównana z wykresami
-   ścieżek dźwięku (kolumna z nazwami ścieżek ma --opis-sciezki). Na dole okienka pasek zapisu przyklejony
-   do krawędzi (position: sticky), więc „Zapisz” widać zawsze, bez przewijania. */
-.okno-odtwarzacza { --opis-sciezki: 170px; }
-.sterowanie { flex-wrap: wrap; row-gap: 10px; }
-.sterowanie .os { order: 10; flex: 1 1 100%; margin: 0 24px 0 calc(var(--opis-sciezki) - 24px); }
-.sterowanie .zakres-tekst { min-width: 0; text-align: left; }
-.przycinanie { display: flex; gap: 6px; margin-left: auto; }
-.okno-odtwarzacza.pelny .sterowanie .os { margin: 0; }
-#odtwarzacz { grid-template-rows: minmax(0, 1fr); }
-.okno-odtwarzacza:not(.pelny) { display: flex; flex-direction: column; height: 100%; max-height: 100%; }
-.okno-odtwarzacza:not(.pelny) > * { flex: none; }
-/* Obraz bierze całą wolną wysokość okienka (reszta ma stałą wysokość), więc nic nie wypada pod dół */
-.okno-odtwarzacza:not(.pelny) > .scena { flex: 1 1 0; min-height: 160px; display: flex; align-items: center; background: #000; }
-.okno-odtwarzacza:not(.pelny) video { height: 100%; max-height: none; min-height: 0; object-fit: contain; }
-@media (max-width: 760px) {
-  .okno-odtwarzacza { --opis-sciezki: 70px; }
-  .przycinanie { margin-left: 0; }
-}
-
-.eksport {
-  position: sticky; bottom: 0; z-index: 6; margin-top: 4px; padding: 14px 24px; align-items: center;
-  background: #080808; border-top: 1px solid #161616;
-}
-.eksport-opcje { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
-.eksport-akcja { gap: 12px; }
-.eksport { flex-wrap: nowrap; }
-.eksport-opcje { flex: 0 1 auto; min-width: 0; }
-.eksport-akcja { flex: 1 1 0; min-width: 180px; justify-content: flex-end; }
-/* Napis obok „Zapisz” ma najwyżej 2 linie: dłuższy zmieniałby wysokość paska, a z nią wysokość obrazu i położenie ścieżek */
-.eksport-akcja .pomoc { flex: 0 1 auto; min-width: 0; max-width: 250px; font-size: 12.5px; line-height: 16px; text-align: right; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
-.eksport { min-height: 73px; }
-.eksport-akcja #eksportuj { flex: none; }
-@media (max-width: 900px) {
-  .eksport { flex-wrap: wrap; }
-}
-.rozwijane { position: relative; }
-.rozwijane[hidden] { display: none; }
-.wybieracz { display: inline-flex; align-items: center; gap: 6px; padding: 8px 12px 8px 14px; font-size: 13.5px; }
-.wybieracz .wybieracz-nazwa { color: var(--pomoc); }
-.wybieracz .wybieracz-wartosc:empty { display: none; }
-.wybieracz svg.ikona { width: 14px; height: 14px; color: var(--pomoc); transition: transform var(--czas); }
-.wybieracz[aria-expanded="true"] { border-color: #444; background: rgba(255, 255, 255, 0.07); }
-.wybieracz[aria-expanded="true"] svg.ikona { transform: rotate(180deg); }
-#cofnij-edycje { display: inline-flex; align-items: center; gap: 8px; padding: 8px 14px; font-size: 13.5px; }
-#cofnij-edycje svg.ikona { width: 15px; height: 15px; }
-#eksportuj { padding: 11px 26px; font-size: 14.5px; font-weight: 600; }
-/* Menu rozwija się w górę, nad paskiem */
-.menu-zapisu {
-  position: absolute; left: 0; bottom: calc(100% + 24px); z-index: 7; display: flex; flex-direction: column; gap: 10px;
-  min-width: 240px; width: max-content; max-width: min(460px, 80vw); padding: 14px; border: 1px solid #2a2a2a; border-radius: 16px;
-  background: #0c0c0c; box-shadow: 0 18px 50px rgba(0, 0, 0, 0.75);
-}
-.menu-zapisu .etykieta { min-width: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: #8a8a8a; }
-.menu-zapisu .pomoc:empty { display: none; }
-.menu-zapisu #kadr-usun { align-self: flex-start; }
-.menu-zapisu .przelacznik { font-size: 13.5px; }
-.wynik { margin: 6px 24px 14px; }
+/* Układ B edytora (1.5.6) zastąpił w 1.5.8 układ „Studio” — patrz koniec pliku */
 
 /* Biblioteka: klip z zapamiętanymi zmianami z edytora */
 .klip .znaczek-zmian {
@@ -1095,8 +1031,8 @@ p.beka-ostrzezenie.tylko-prosty { margin: 4px 0 0; font-size: 13px; }
 }
 .klip .znaczek-zmian::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: #fff; }
 .klip .znaczek-zmian[hidden] { display: none; }
-/* Dymek nad paskiem zapisu, gdy edytor jest otwarty (inaczej zasłaniał przyciski paska) */
-body:has(#odtwarzacz:not([hidden])) .dymek { bottom: 112px; }
+/* Dymek nad obrazem edytora (na dole zasłaniałby ścieżki dźwięku i panel z „Zapisz”) */
+body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: calc((100% - 300px) / 2); }
 
 /* ---------- Kafelki klipów, wariant B (1.5.6): kadr na całym kafelku, napis na dole ---------- */
 .karta.klip { padding: 0; overflow: hidden; border-radius: 18px; isolation: isolate; }
@@ -1142,3 +1078,224 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: 112px; }
 .filtr[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; font-weight: 500; }
 .filtr[aria-pressed="true"] .licznik { color: rgba(0, 0, 0, 0.55); }
 #siatka h2.sekcja[hidden], #siatka .siatka[hidden] { display: none; }
+
+/* ---------- Edytor: układ „Studio” (1.5.8) ----------
+   Edytor zajmuje całe okno (pod paskiem tytułu). Po lewej: pasek z powrotem do klipów, obraz (bierze całą
+   wolną wysokość), sterowanie z osią czasu, skala czasu, paski rozmyć i ścieżki dźwięku. Po prawej panel:
+   sekcje wyborów (przewijane, gdy się nie mieszczą) i „Zapisz” na stałe na dole. */
+#odtwarzacz { padding: 0; place-items: stretch; background: #030303; }
+.okno-odtwarzacza:not(.pelny) {
+  --panel: 300px; --opis-sciezki: 112px;
+  width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; overflow: hidden;
+  display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); background: #050505;
+}
+.studio-lewa {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 0 16px 14px 20px;
+  overflow-x: hidden; overflow-y: auto; scrollbar-gutter: stable;
+}
+.studio-lewa::-webkit-scrollbar, .panel-sekcje::-webkit-scrollbar { width: 10px; }
+.studio-lewa::-webkit-scrollbar-thumb, .panel-sekcje::-webkit-scrollbar-thumb { background: #1f1f1f; border-radius: 10px; border: 3px solid #050505; }
+.studio-lewa > * { flex: none; }
+.okno-odtwarzacza:not(.pelny) .studio-lewa > .scena {
+  flex: 1 1 0; min-height: 180px; display: flex; align-items: center; justify-content: center;
+  background: #000; border: 1px solid #191919; border-radius: 14px; overflow: hidden;
+}
+.okno-odtwarzacza:not(.pelny) video { width: 100%; height: 100%; max-height: none; min-height: 0; object-fit: contain; }
+
+/* Pasek u góry: ‹ Klipy, tytuł, Cofnij wszystko, akcje i poprzedni / następny klip */
+.okno-odtwarzacza .pasek { display: flex; align-items: center; gap: 14px; flex-wrap: nowrap; padding: 14px 0 12px; }
+.pasek-tytul { flex: 1 1 auto; min-width: 0; }
+.pasek-tytul .tytul-karty { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 15px; }
+.pasek-tytul .pomoc { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.okno-odtwarzacza .naglowek-akcje { display: flex; align-items: center; gap: 6px; flex: none; }
+.okno-odtwarzacza .naglowek-akcje .przycisk.ikonowy { padding: 8px; }
+.okno-odtwarzacza .naglowek-akcje .przycisk.ikonowy svg.ikona { width: 16px; height: 16px; }
+.wstecz { flex: none; padding: 8px 14px 8px 9px; gap: 4px; font-size: 13.5px; }
+.wstecz svg.ikona { width: 16px; height: 16px; }
+#cofnij-edycje { display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; font-size: 13px; margin-right: 4px; }
+#cofnij-edycje svg.ikona { width: 14px; height: 14px; }
+.nawigacja-klipow { display: flex; align-items: center; gap: 4px; margin-left: 6px; }
+.nawigacja-klipow[hidden] { display: none; }
+.nawigacja-klipow .czas { font-size: 12px; min-width: 46px; text-align: center; }
+
+/* Sterowanie: odtwarzanie i czas po lewej, prędkość i narzędzia po prawej, pod spodem oś czasu */
+.okno-odtwarzacza:not(.pelny) .sterowanie { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; row-gap: 14px; padding: 12px 0 2px; }
+.sterowanie .graj { background: #fff; color: #000; border-color: #fff; }
+.sterowanie .graj:hover { background: #e5e5e5; }
+.sterowanie .graj svg.ikona { width: 15px; height: 15px; fill: currentColor; }
+.sterowanie-prawo { display: flex; align-items: center; gap: 8px; margin-left: auto; }
+.predkosci { gap: 4px; margin-right: 6px; }
+.predkosci .segment { padding: 5px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+#rozmyj[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .os { order: 10; flex: 1 1 100%; margin: 6px 0 0 var(--opis-sciezki); }
+.okno-odtwarzacza.pelny .sterowanie-prawo .predkosci, .okno-odtwarzacza.pelny #rozmyj { display: none; }
+/* Czas nad uchwytami przycinania (gdy klip jest przycięty) */
+.uchwyt-czas {
+  display: none; position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
+  padding: 1px 7px; border-radius: 6px; background: #fff; color: #000; font-size: 11px; line-height: 16px;
+  font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+.os.przyciete .uchwyt-czas { display: block; }
+/* Ściszone fragmenty: żółte kreski pod osią */
+:root { --zolty-sciszenia: #f3c04a; }
+.os-wyciszenie { position: absolute; bottom: 1px; height: 3px; border-radius: 2px; background: var(--zolty-sciszenia); pointer-events: none; }
+
+/* Skala czasu pod osią: ta sama lewa krawędź i szerokość co oś (zmienne z ulozSciezki) */
+.skala-czasu { position: relative; height: 18px; margin-left: var(--lewo, var(--opis-sciezki)); width: var(--szer, auto); color: #5f5f5f; font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.skala-czasu span { position: absolute; top: 2px; transform: translateX(-50%); white-space: nowrap; }
+.skala-czasu span:first-child { transform: none; }
+.okno-odtwarzacza.pelny .skala-czasu, .okno-odtwarzacza.pelny .pasy-rozmyc, .okno-odtwarzacza.pelny .studio-panel,
+.okno-odtwarzacza.pelny .pasek { display: none; }
+
+/* Ścieżki dźwięku i paski rozmyć: kolumna z nazwą (--lewo) i pole dokładnie pod osią (--szer) */
+.studio-lewa .sciezki-dzwieku { padding: 2px 0 0; gap: 6px; }
+.studio-lewa .sciezka-opis { padding: 0 12px 0 0; }
+.studio-lewa .fala { height: 40px; }
+.pasy-rozmyc { display: flex; flex-direction: column; gap: 4px; padding: 2px 0 6px; }
+.pasy-rozmyc[hidden] { display: none; }
+.pas-rozmycia { display: grid; grid-template-columns: var(--lewo, 112px) var(--szer, 1fr) minmax(0, 1fr); align-items: center; }
+.pas-rozmycia .sciezka-opis { font-size: 12px; }
+.pas { position: relative; height: 20px; border-radius: 6px; background: #0c0c0c; border: 1px solid var(--ramka-karty); }
+.pas-zakres {
+  position: absolute; top: -1px; bottom: -1px; min-width: 6px; border: 1.5px solid #fff; border-radius: 6px;
+  background: rgba(255, 255, 255, 0.16); cursor: grab; touch-action: none;
+}
+.pas-zakres:active { cursor: grabbing; }
+.pas-rozmycia.wybrany .pas-zakres { background: rgba(255, 255, 255, 0.3); }
+.pas-czas { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); font-size: 10.5px; color: #fff; white-space: nowrap; pointer-events: none; font-variant-numeric: tabular-nums; }
+.ucho {
+  position: absolute; top: 50%; width: 8px; height: 16px; margin-top: -8px; border-radius: 4px; background: #fff;
+  cursor: ew-resize; touch-action: none; z-index: 1; box-shadow: 0 0 0 2px #050505;
+}
+.ucho.lewe { left: -5px; }
+.ucho.prawe { right: -5px; }
+
+/* Ściszony fragment na ścieżce: żółte pole w ukośne paski z napisem „30% · 5 s” i ✕ */
+.wyciszenie {
+  position: absolute; top: 0; bottom: 0; z-index: 1; cursor: pointer; touch-action: none;
+  border-left: 2px solid var(--zolty-sciszenia); border-right: 2px solid var(--zolty-sciszenia);
+  background: repeating-linear-gradient(135deg, rgba(243, 192, 74, 0.22) 0 6px, rgba(0, 0, 0, 0.55) 6px 12px);
+}
+.wyciszenie .ucho { background: var(--zolty-sciszenia); height: 18px; margin-top: -9px; }
+.wyciszenie-napis {
+  position: absolute; left: 6px; top: 6px; display: inline-flex; align-items: center; gap: 5px; max-width: calc(100% - 12px); overflow: hidden;
+  padding: 1px 4px 1px 7px; border-radius: 6px; background: var(--zolty-sciszenia); color: #000;
+  font-size: 11px; font-weight: 600; line-height: 16px; white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.wyciszenie-x { display: grid; place-items: center; width: 14px; height: 14px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #000; cursor: pointer; }
+.wyciszenie-x:hover { background: rgba(0, 0, 0, 0.15); }
+.wyciszenie-x svg.ikona { width: 11px; height: 11px; }
+.fala-zaznaczenie { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(255, 255, 255, 0.16); border-left: 2px solid #fff; border-right: 2px solid #fff; pointer-events: none; }
+/* Linia głośności i procent nad polami ściszeń */
+.studio-lewa .fala-linia { z-index: 2; }
+.studio-lewa .fala-glowica { z-index: 2; }
+
+/* Okienko ściszania: suwak 0–100%, „Zastosuj” i „Na wszystkich ścieżkach” */
+.okienko-wyciszenia {
+  position: fixed; z-index: 25; width: 260px; display: flex; flex-direction: column; gap: 4px; padding: 10px 8px 8px;
+  border: 1px solid #2c2c2c; border-radius: 14px; background: #101010; box-shadow: 0 18px 44px rgba(0, 0, 0, 0.75);
+}
+.okienko-wyciszenia[hidden] { display: none; }
+.okienko-wyciszenia > .pomoc { padding: 0 8px 4px; font-size: 11.5px; }
+.wyciszenie-glosnosc { display: flex; justify-content: space-between; align-items: baseline; padding: 4px 8px 0; font-size: 12.5px; }
+.wyciszenie-glosnosc b { font-weight: 600; font-variant-numeric: tabular-nums; }
+#wyciszenie-suwak {
+  -webkit-appearance: none; appearance: none; margin: 8px 8px 12px; height: 4px; border-radius: 2px; cursor: pointer;
+  background: linear-gradient(90deg, var(--zolty-sciszenia) var(--wypelnienie, 0%), #2a2a2a var(--wypelnienie, 0%));
+}
+#wyciszenie-suwak::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 3px rgba(0, 0, 0, 0.6); cursor: grab;
+}
+.pozycja-okienka {
+  display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--tytul); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
+}
+.pozycja-okienka[hidden] { display: none; }
+.pozycja-okienka:hover, .pozycja-okienka:focus-visible { background: var(--hover); outline: none; }
+.pozycja-okienka.glowna { background: #fff; color: #000; font-weight: 500; }
+.pozycja-okienka.glowna:hover { background: #e5e5e5; }
+kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
+
+/* Rozmycia nad obrazem: efekt (backdrop-filter z miękkim brzegiem przez maskę) i ramka do przesuwania */
+.rozmycia-warstwa { position: absolute; z-index: 1; overflow: hidden; pointer-events: none; }
+.rozmycia-warstwa[hidden] { display: none; }
+.rozmycia-warstwa.rysowanie { pointer-events: auto; cursor: crosshair; }
+.rozmycie {
+  position: absolute; pointer-events: none;
+  -webkit-backdrop-filter: blur(var(--sila)); backdrop-filter: blur(var(--sila));
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--brzeg), #000 calc(100% - var(--brzeg)), transparent), linear-gradient(180deg, transparent, #000 var(--brzeg), #000 calc(100% - var(--brzeg)), transparent);
+  -webkit-mask-composite: source-in; mask-composite: intersect;
+}
+.rozmycie.poza-czasem { visibility: hidden; }
+.rozmycie-ramka { position: absolute; pointer-events: auto; cursor: move; border: 1.5px solid transparent; border-radius: 6px; touch-action: none; }
+.rozmycie-ramka:hover { border-color: rgba(255, 255, 255, 0.35); }
+.rozmycie-ramka.wybrana { border-color: #fff; }
+.rozmycia-warstwa.nieaktywna .rozmycie-ramka { pointer-events: none; }
+.rozmycie-uchwyt { display: none; position: absolute; width: 11px; height: 11px; border-radius: 3px; background: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5); }
+.rozmycie-ramka.wybrana .rozmycie-uchwyt { display: block; }
+.rozmycie-uchwyt[data-u="nw"] { left: -6px; top: -6px; cursor: nwse-resize; }
+.rozmycie-uchwyt[data-u="ne"] { right: -6px; top: -6px; cursor: nesw-resize; }
+.rozmycie-uchwyt[data-u="sw"] { left: -6px; bottom: -6px; cursor: nesw-resize; }
+.rozmycie-uchwyt[data-u="se"] { right: -6px; bottom: -6px; cursor: nwse-resize; }
+.rozmycie-etykieta {
+  display: none; position: absolute; left: -1.5px; bottom: calc(100% + 6px); padding: 2px 8px; border-radius: 6px;
+  background: #fff; color: #000; font-size: 11px; font-weight: 600; white-space: nowrap; pointer-events: none;
+}
+.rozmycie-ramka.wybrana .rozmycie-etykieta { display: block; }
+.okno-odtwarzacza.pelny .rozmycie-ramka { pointer-events: none; border-color: transparent; }
+.okno-odtwarzacza.pelny .rozmycie-uchwyt, .okno-odtwarzacza.pelny .rozmycie-etykieta { display: none; }
+.podpowiedz-sceny {
+  position: absolute; left: 50%; top: 16px; transform: translateX(-50%); z-index: 3; padding: 6px 14px; border-radius: 999px;
+  background: rgba(0, 0, 0, 0.75); border: 1px solid #2a2a2a; color: var(--tytul); font-size: 12.5px; pointer-events: none; white-space: nowrap;
+}
+.podpowiedz-sceny[hidden] { display: none; }
+
+/* Panel po prawej */
+.studio-panel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid #161616; background: #070707; }
+.panel-sekcje { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; scrollbar-gutter: stable; }
+.sekcja-panelu { display: flex; flex-direction: column; gap: 10px; padding: 16px 14px 16px 18px; border-bottom: 1px solid #141414; }
+.sekcja-panelu[hidden] { display: none; }
+.sekcja-panelu h4 { margin: 0; font-size: 10.5px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: #8a8a8a; }
+.sekcja-panelu .segment { padding: 6px 12px; font-size: 12.5px; }
+.sekcja-panelu > .pomoc { margin: 0; font-size: 12px; line-height: 1.45; }
+.sekcja-panelu > .pomoc:empty { display: none; }
+.duzy-czas { font-size: 22px; font-weight: 300; font-variant-numeric: tabular-nums; }
+.duzy-czas small { margin-left: 6px; font-size: 12px; color: var(--pomoc); }
+.opcje-panelu { gap: 12px; }
+.opcje-panelu[hidden] { display: none; }
+.opcje-panelu .przelacznik { font-size: 13px; }
+.lista-panelu { display: flex; flex-direction: column; }
+.wiersz-listy { display: flex; align-items: center; gap: 8px; padding: 5px 6px; margin: 0 -6px; border-radius: 8px; font-size: 12.5px; cursor: default; }
+.lista-panelu .wiersz-listy:has(.bialy) { cursor: pointer; }
+.wiersz-listy.wybrany { background: rgba(255, 255, 255, 0.06); }
+.wiersz-listy .znak { flex: none; width: 8px; height: 8px; border-radius: 2px; }
+.wiersz-listy .znak.zolty { background: var(--zolty-sciszenia); }
+.wiersz-listy .znak.bialy { background: #fff; }
+.wiersz-tekst { flex: 1 1 auto; min-width: 0; color: var(--pomoc); font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiersz-tekst b { color: var(--tytul); font-weight: 500; }
+.usun-z-listy { display: grid; place-items: center; flex: none; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--pomoc); cursor: pointer; }
+.usun-z-listy:hover { background: var(--hover); color: var(--tytul); }
+.usun-z-listy svg.ikona { width: 13px; height: 13px; }
+.studio-panel .eksport {
+  flex: none; margin: 0; display: flex; flex-direction: column; align-items: stretch; gap: 10px; padding: 14px 16px 16px 18px;
+  border-top: 1px solid #161616; background: #080808;
+}
+.studio-panel .eksport .postep { width: 100%; }
+.studio-panel #eksport-info { font-size: 12px; line-height: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.studio-panel #eksport-info:empty { display: none; }
+.studio-panel #eksportuj { justify-content: center; width: 100%; padding: 12px 20px; font-size: 14.5px; font-weight: 600; }
+.studio-panel .wynik { flex: none; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 14px 12px 18px; padding: 10px; border-radius: 14px; }
+.wynik-akcje { display: flex; flex-wrap: wrap; gap: 6px; }
+.wynik-akcje .przycisk { padding: 6px 12px; font-size: 12.5px; }
+.okno-odtwarzacza.animacja #dokladnie-wiersz { display: none; }
+
+/* Wąskie okno: panel pod spodem, całość się przewija */
+@media (max-width: 900px) {
+  .okno-odtwarzacza:not(.pelny) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(420px, 1fr) auto; overflow-y: auto; }
+  .okno-odtwarzacza:not(.pelny) .studio-lewa { overflow: visible; }
+  .studio-panel { border-left: 0; border-top: 1px solid #161616; }
+  .okno-odtwarzacza { --opis-sciezki: 70px; }
+  #cofnij-edycje span { display: none; }
+  .nawigacja-klipow .czas { display: none; }
+  body:has(#odtwarzacz:not([hidden])) .dymek { left: 50%; }
+}

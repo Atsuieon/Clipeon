@@ -59,6 +59,17 @@ pub struct Uklad {
     pub plakietka: Option<Prostokat>,
     pub tytul: Prostokat,
     pub opis: Prostokat,
+    /// Biały przycisk z napisem (np. „Aktualizuj”) i okrągły „×” obok — tylko w dymku z przyciskiem
+    pub przycisk: Option<Prostokat>,
+    pub zamknij: Option<Prostokat>,
+}
+
+/// Gdzie kliknięto dymek z przyciskiem.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Wybor {
+    Przycisk,
+    Zamknij,
+    Karta,
 }
 
 impl Uklad {
@@ -78,6 +89,8 @@ impl Uklad {
                 plakietka: None,
                 tytul: if z_opisem { wiersz(10.0, 36.0) } else { wiersz(0.0, 68.0) },
                 opis: wiersz(34.0, 58.0),
+                przycisk: None,
+                zamknij: None,
             };
         }
         let (szer, wys) = (px(300.0), px(80.0));
@@ -95,7 +108,47 @@ impl Uklad {
             plakietka: None,
             tytul: Prostokat { x: lewa + px(15.0), y: gora, w: prawa - lewa - px(15.0), h: dol - gora },
             opis: Prostokat { x: lewa, y: px(40.0), w: prawa - lewa, h: px(22.0) },
+            przycisk: None,
+            zamknij: None,
         }
+    }
+
+    /// Dymek z tekstem po lewej, białym przyciskiem i „×” po prawej (420×68 przy skali 100%).
+    pub fn z_przyciskiem(s: f32) -> Uklad {
+        let px = |v: f32| (v * s).round();
+        let (szer, wys) = (px(420.0), px(68.0));
+        let zamknij = Prostokat { x: szer - px(14.0) - px(28.0), y: ((wys - px(28.0)) / 2.0).floor(), w: px(28.0), h: px(28.0) };
+        let przycisk = Prostokat { x: zamknij.x - px(8.0) - px(100.0), y: ((wys - px(32.0)) / 2.0).floor(), w: px(100.0), h: px(32.0) };
+        let lewa = px(40.0);
+        let wiersz = |gora: f32, dol: f32| Prostokat { x: lewa, y: px(gora), w: przycisk.x - px(12.0) - lewa, h: px(dol) - px(gora) };
+        Uklad {
+            szer: szer as i32,
+            wys: wys as i32,
+            s,
+            kropka: (22.0 * s, wys / 2.0, 4.5 * s),
+            kadr: None,
+            plakietka: None,
+            tytul: wiersz(10.0, 36.0),
+            opis: wiersz(34.0, 58.0),
+            przycisk: Some(przycisk),
+            zamknij: Some(zamknij),
+        }
+    }
+
+    /// Co jest pod kliknięciem (x, y w pikselach okna dymka). „×” ma trochę większe pole niż rysunek.
+    pub fn trafienie(&self, x: f32, y: f32) -> Wybor {
+        let s = self.s;
+        if let Some(z) = self.zamknij
+            && z.odleglosc(x, y, z.w / 2.0) <= 4.0 * s
+        {
+            return Wybor::Zamknij;
+        }
+        if let Some(p) = self.przycisk
+            && p.odleglosc(x, y, p.h / 2.0) <= 0.0
+        {
+            return Wybor::Przycisk;
+        }
+        Wybor::Karta
     }
 
     /// Ustawia plakietkę pod napis o podanej szerokości (w pikselach ekranu).
@@ -157,6 +210,26 @@ pub fn rysuj(piksele: &mut [u32], u: &Uklad, akcent: [u8; 3], kadr: Option<&Kadr
                     }
                     kol = mieszaj(kol, obraz, pelne);
                 }
+            }
+
+            // Biały przycisk (pełne krycie) i ciemne kółko z „×”
+            if let Some(p) = u.przycisk {
+                let w = (0.5 - p.odleglosc(px, py, p.h / 2.0)).clamp(0.0, 1.0);
+                kol = mieszaj(kol, [242.0; 3], w);
+                pelne = pelne.max(w);
+            }
+            if let Some(z) = u.zamknij {
+                let (sx, sy, r) = (z.x + z.w / 2.0, z.y + z.h / 2.0, z.w / 2.0);
+                let dk = (px - sx).hypot(py - sy) - r;
+                kol = mieszaj(kol, [34.0, 34.0, 37.0], (0.5 - dk).clamp(0.0, 1.0));
+                kol = mieszaj(kol, [62.0, 62.0, 66.0], obwodka(dk, s));
+                // Dwie kreski „×”: odległość od przekątnych kwadratu o boku 9 px
+                let ramie = 4.5 * s;
+                let (qx, qy) = ((px - sx).abs(), (py - sy).abs());
+                let na_przekatnej = (qx - qy).abs() / std::f32::consts::SQRT_2;
+                let poza = (qx.max(qy) - ramie).max(0.0);
+                let kreska = (0.75 * s + 0.5 - na_przekatnej.hypot(poza)).clamp(0.0, 1.0);
+                kol = mieszaj(kol, [215.0; 3], kreska);
             }
 
             // Kropka stanu z delikatną poświatą
@@ -272,6 +345,30 @@ mod testy {
         let u = Uklad::nowy(1.5, false, true);
         assert_eq!((u.szer, u.wys), (540, 102));
         assert!(u.kadr.is_none());
+    }
+
+    #[test]
+    fn dymek_z_przyciskiem_trafia_w_przycisk_i_krzyzyk() {
+        for s in [1.0, 1.5, 2.0] {
+            let u = Uklad::z_przyciskiem(s);
+            let (p, z) = (u.przycisk.unwrap(), u.zamknij.unwrap());
+            // Wszystko mieści się w dymku i nie zachodzi na siebie
+            assert!(u.tytul.x + u.tytul.w < p.x && p.x + p.w < z.x && z.x + z.w < u.szer as f32, "skala {s}");
+            assert!(p.y > 0.0 && p.y + p.h < u.wys as f32 && z.y > 0.0 && z.y + z.h < u.wys as f32, "skala {s}");
+            assert_eq!(u.trafienie(p.x + p.w / 2.0, p.y + p.h / 2.0), Wybor::Przycisk);
+            assert_eq!(u.trafienie(z.x + z.w / 2.0, z.y + z.h / 2.0), Wybor::Zamknij);
+            assert_eq!(u.trafienie(z.x - 2.0 * s, z.y + z.h / 2.0), Wybor::Zamknij, "obok „×” też zamyka");
+            assert_eq!(u.trafienie(u.tytul.x + 5.0, u.tytul.y + 5.0), Wybor::Karta);
+        }
+        // Przycisk jest biały i nieprzezroczysty, środek „×” jasny
+        let u = Uklad::z_przyciskiem(1.0);
+        let mut piksele = vec![0u32; (u.szer * u.wys) as usize];
+        let krycie = rysuj(&mut piksele, &u, ZIELONY, None);
+        let (p, z) = (u.przycisk.unwrap(), u.zamknij.unwrap());
+        let i = |x: f32, y: f32| (y as i32 * u.szer + x as i32) as usize;
+        assert_eq!(piksele[i(p.x + 10.0, p.y + p.h / 2.0)], 0x00F2_F2F2);
+        assert_eq!(krycie[i(p.x + 10.0, p.y + p.h / 2.0)], 1.0);
+        assert!(piksele[i(z.x + z.w / 2.0, z.y + z.h / 2.0)] & 0xff > 150);
     }
 
     #[test]

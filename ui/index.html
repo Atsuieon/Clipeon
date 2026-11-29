@@ -469,116 +469,151 @@
 
   <!-- Edytor: odtwarzacz, przycinanie, kompresja -->
   <div class="nakladka" id="odtwarzacz" hidden>
+    <!-- Edytor w układzie „Studio” (1.5.8): po lewej obraz, sterowanie, oś czasu i ścieżki dźwięku,
+         po prawej panel z wyborami i „Zapisz” na dole -->
     <div class="okno-odtwarzacza" id="okno-odtwarzacza" role="dialog" aria-modal="true" aria-labelledby="odtw-tytul">
-      <div class="pasek">
-        <div>
-          <div class="tytul-karty" id="odtw-tytul"></div>
-          <div class="pomoc" id="odtw-opis"></div>
-        </div>
-        <div class="naglowek-akcje">
-          <button class="przycisk drugorzedny" id="odtw-kopiuj"></button>
-          <button class="przycisk drugorzedny" id="odtw-folder"></button>
-          <button class="przycisk drugorzedny" id="odtw-usun"></button>
-          <button class="przycisk ikonowy" id="odtw-zamknij" title="Zamknij"></button>
-        </div>
-      </div>
-      <div class="scena" id="scena">
-        <video id="wideo" title="Kliknij: odtwórz / pauza · Przeciągnij: wrzuć plik do Discorda, Eksploratora lub przeglądarki"></video>
-        <!-- Kadrowanie: ramka nad obrazem (przeciągnij środek, żeby przesunąć; uchwyty zmieniają rozmiar) -->
-        <div class="kadr-warstwa" id="kadr-warstwa" hidden>
-          <div class="kadr" id="kadr">
-            <span class="kadr-uchwyt" data-u="nw"></span><span class="kadr-uchwyt" data-u="n"></span><span class="kadr-uchwyt" data-u="ne"></span>
-            <span class="kadr-uchwyt" data-u="w"></span><span class="kadr-uchwyt" data-u="e"></span>
-            <span class="kadr-uchwyt" data-u="sw"></span><span class="kadr-uchwyt" data-u="s"></span><span class="kadr-uchwyt" data-u="se"></span>
-            <span class="kadr-wymiary" id="kadr-wymiary"></span>
+      <div class="studio-lewa" id="studio-lewa">
+        <div class="pasek">
+          <button class="przycisk drugorzedny wstecz" id="odtw-zamknij" title="Wróć do listy klipów (Esc)"></button>
+          <div class="pasek-tytul">
+            <div class="tytul-karty" id="odtw-tytul"></div>
+            <div class="pomoc" id="odtw-opis"></div>
           </div>
-        </div>
-        <div class="licznik-klatek" id="licznik-klatek" hidden></div>
-      </div>
-      <div class="sterowanie">
-        <button class="przycisk ikonowy" id="graj"></button>
-        <button class="przycisk ikonowy" id="pelny-ekran" title="Pełny ekran (F)" aria-label="Pełny ekran (F)"></button>
-        <button class="przycisk ikonowy" id="kadruj" title="Kadruj obraz (C)" aria-label="Kadruj obraz (C)" aria-pressed="false"></button>
-        <span class="czas" id="czas">0:00 / 0:00</span>
-        <div class="os" id="os" title="Kliknij, żeby przewinąć">
-          <div class="os-tlo"></div>
-          <div class="os-zakres" id="os-zakres"></div>
-          <div class="os-glowica" id="os-glowica"></div>
-          <div class="uchwyt" id="uchwyt-start" role="slider" tabindex="0" aria-label="Początek klipu (strzałki przesuwają)"></div>
-          <div class="uchwyt" id="uchwyt-koniec" role="slider" tabindex="0" aria-label="Koniec klipu (strzałki przesuwają)"></div>
-        </div>
-        <span class="czas zakres-tekst" id="zakres-tekst"></span>
-        <!-- Przycinanie: obok czasu, nad osią (układ B, 1.5.6) -->
-        <div class="przycinanie" role="group" aria-label="Przycinanie">
-          <button type="button" class="segment" id="ustaw-start" title="Początek zaznaczenia w miejscu odtwarzania">Początek tutaj</button>
-          <button type="button" class="segment" id="ustaw-koniec" title="Koniec zaznaczenia w miejscu odtwarzania">Koniec tutaj</button>
-          <button type="button" class="segment" id="resetuj">Cały klip</button>
-        </div>
-      </div>
-      <!-- Ścieżki dźwięku pod osią czasu: wykres głośności i linia głośności do przeciągania -->
-      <div class="sciezki-dzwieku" id="sciezki-dzwieku" hidden></div>
-      <div class="wynik" id="wynik" hidden>
-        <div class="przeciagany wynik-plik" id="wynik-przeciagnij" title="Przeciągnij do Discorda, Eksploratora lub przeglądarki">
-          <span id="wynik-ikona"></span>
-          <div>
-            <div class="tytul-karty" id="wynik-nazwa"></div>
-            <div class="pomoc" id="wynik-opis"></div>
-          </div>
-        </div>
-        <button class="przycisk drugorzedny" id="wynik-otworz">Otwórz</button>
-        <button class="przycisk drugorzedny" id="wynik-kopiuj" title="Potem Ctrl+V w Discordzie">Kopiuj</button>
-        <button class="przycisk drugorzedny" id="wynik-folder">Pokaż w folderze</button>
-      </div>
-      <!-- Pasek zapisu przyklejony do dołu okienka: „Zapisz” widać zawsze, bez przewijania (układ B, 1.5.6).
-           Format, rozmiar, kadr i opcje rozwijają się w górę z przycisków paska. -->
-      <div class="eksport">
-        <div class="eksport-opcje" id="eksport-opcje">
-          <div class="rozwijane">
-            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-format" aria-haspopup="true" aria-expanded="false" aria-controls="menu-format"></button>
-            <div class="menu-zapisu" id="menu-format" hidden>
-              <span class="etykieta">Format</span>
-              <div class="segmenty" id="formaty" role="radiogroup" aria-label="Format zapisu">
-                <button type="button" class="segment wybrany" data-format="mp4">MP4</button>
-                <button type="button" class="segment" data-format="gif" title="Zapętlony, bez dźwięku, do 15 s">GIF</button>
-                <button type="button" class="segment" data-format="webp" title="Zapętlony, bez dźwięku, do 15 s — mniejszy niż GIF">WebP</button>
-              </div>
-              <span class="pomoc" id="format-uwaga"></span>
+          <div class="naglowek-akcje">
+            <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Przywraca cały klip, głośność 100%, bez kadru, ściszeń i rozmyć, MP4 bez zmiany rozmiaru"></button>
+            <button class="przycisk ikonowy" id="odtw-kopiuj"></button>
+            <button class="przycisk ikonowy" id="odtw-folder"></button>
+            <button class="przycisk ikonowy" id="odtw-usun"></button>
+            <div class="nawigacja-klipow" id="nawigacja-klipow">
+              <button type="button" class="przycisk ikonowy" id="poprzedni-klip" title="Poprzedni klip" aria-label="Poprzedni klip"></button>
+              <span class="czas" id="numer-klipu"></span>
+              <button type="button" class="przycisk ikonowy" id="nastepny-klip" title="Następny klip" aria-label="Następny klip"></button>
             </div>
           </div>
-          <div class="rozwijane">
-            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-rozmiar" aria-haspopup="true" aria-expanded="false" aria-controls="menu-rozmiar"></button>
-            <div class="menu-zapisu" id="menu-rozmiar" hidden>
-              <span class="etykieta">Rozmiar pliku</span>
-              <div class="segmenty" id="rozmiary"></div>
-            </div>
-          </div>
-          <div class="rozwijane">
-            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-kadr" aria-haspopup="true" aria-expanded="false" aria-controls="menu-kadr"></button>
-            <div class="menu-zapisu" id="menu-kadr" hidden>
-              <span class="etykieta">Kadr</span>
-              <div class="segmenty" id="proporcje" role="radiogroup" aria-label="Proporcje kadru">
-                <button type="button" class="segment wybrany" data-proporcje="0">Dowolny</button>
-                <button type="button" class="segment" data-proporcje="1.7777778">16:9</button>
-                <button type="button" class="segment" data-proporcje="0.5625">9:16</button>
-                <button type="button" class="segment" data-proporcje="1">1:1</button>
-              </div>
-              <button type="button" class="segment" id="kadr-usun">Bez kadru</button>
-            </div>
-          </div>
-          <div class="rozwijane" id="opcje-rozwijane">
-            <button type="button" class="przycisk drugorzedny wybieracz" id="wybierz-opcje" aria-haspopup="true" aria-expanded="false" aria-controls="menu-opcje"></button>
-            <div class="menu-zapisu" id="menu-opcje" hidden>
-              <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
-              <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
-            </div>
-          </div>
-          <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Przywraca cały klip, głośność 100%, bez kadru, MP4 bez zmiany rozmiaru"></button>
         </div>
-        <div class="eksport-akcja">
+        <div class="scena" id="scena">
+          <video id="wideo" title="Kliknij: odtwórz / pauza · Przeciągnij: wrzuć plik do Discorda, Eksploratora lub przeglądarki"></video>
+          <!-- Rozmycia: miękko rozmyte prostokąty nad obrazem (ramkę z uchwytami ma wybrany) -->
+          <div class="rozmycia-warstwa" id="rozmycia-warstwa" hidden></div>
+          <!-- Kadrowanie: ramka nad obrazem (przeciągnij środek, żeby przesunąć; uchwyty zmieniają rozmiar) -->
+          <div class="kadr-warstwa" id="kadr-warstwa" hidden>
+            <div class="kadr" id="kadr">
+              <span class="kadr-uchwyt" data-u="nw"></span><span class="kadr-uchwyt" data-u="n"></span><span class="kadr-uchwyt" data-u="ne"></span>
+              <span class="kadr-uchwyt" data-u="w"></span><span class="kadr-uchwyt" data-u="e"></span>
+              <span class="kadr-uchwyt" data-u="sw"></span><span class="kadr-uchwyt" data-u="s"></span><span class="kadr-uchwyt" data-u="se"></span>
+              <span class="kadr-wymiary" id="kadr-wymiary"></span>
+            </div>
+          </div>
+          <div class="podpowiedz-sceny" id="podpowiedz-rozmycia" hidden>Narysuj prostokąt na obrazie, żeby go rozmyć</div>
+          <div class="licznik-klatek" id="licznik-klatek" hidden></div>
+        </div>
+        <div class="sterowanie">
+          <button class="przycisk ikonowy graj" id="graj"></button>
+          <span class="czas" id="czas">0:00 / 0:00</span>
+          <div class="sterowanie-prawo">
+            <div class="segmenty predkosci" id="predkosci" role="radiogroup" aria-label="Prędkość odtwarzania">
+              <button type="button" class="segment" data-predkosc="0.5">0,5×</button>
+              <button type="button" class="segment wybrany" data-predkosc="1">1×</button>
+              <button type="button" class="segment" data-predkosc="2">2×</button>
+            </div>
+            <button class="przycisk ikonowy" id="kadruj" title="Kadruj obraz (C)" aria-label="Kadruj obraz (C)" aria-pressed="false"></button>
+            <button class="przycisk ikonowy" id="rozmyj" title="Rozmyj fragment obrazu (B)" aria-label="Rozmyj fragment obrazu (B)" aria-pressed="false"></button>
+            <button class="przycisk ikonowy" id="pelny-ekran" title="Pełny ekran (F)" aria-label="Pełny ekran (F)"></button>
+          </div>
+          <div class="os" id="os" title="Kliknij, żeby przewinąć">
+            <div class="os-tlo"></div>
+            <div class="os-zakres" id="os-zakres"></div>
+            <div class="os-glowica" id="os-glowica"></div>
+            <div class="uchwyt" id="uchwyt-start" role="slider" tabindex="0" aria-label="Początek klipu (strzałki przesuwają)"><span class="uchwyt-czas" id="czas-start"></span></div>
+            <div class="uchwyt" id="uchwyt-koniec" role="slider" tabindex="0" aria-label="Koniec klipu (strzałki przesuwają)"><span class="uchwyt-czas" id="czas-koniec"></span></div>
+          </div>
+        </div>
+        <div class="skala-czasu" id="skala-czasu" aria-hidden="true"></div>
+        <!-- Rozmycia na osi czasu: biały pasek każdego rozmycia, brzegi zmieniają sekundy -->
+        <div class="pasy-rozmyc" id="pasy-rozmyc" hidden></div>
+        <!-- Ścieżki dźwięku pod osią czasu: wykres głośności, linia głośności do przeciągania w górę i w dół,
+             przeciągnięcie w bok zaznacza fragment do ściszenia -->
+        <div class="sciezki-dzwieku" id="sciezki-dzwieku" hidden></div>
+      </div>
+
+      <aside class="studio-panel" id="studio-panel">
+        <div class="panel-sekcje">
+          <section class="sekcja-panelu">
+            <h4>Fragment</h4>
+            <div class="duzy-czas" id="zakres-tekst"></div>
+            <div class="segmenty przycinanie" role="group" aria-label="Przycinanie">
+              <button type="button" class="segment" id="ustaw-start" title="Początek zaznaczenia w miejscu odtwarzania">Początek <kbd>I</kbd></button>
+              <button type="button" class="segment" id="ustaw-koniec" title="Koniec zaznaczenia w miejscu odtwarzania">Koniec <kbd>O</kbd></button>
+              <button type="button" class="segment" id="resetuj">Cały</button>
+            </div>
+          </section>
+          <section class="sekcja-panelu" id="sekcja-wyciszen" hidden>
+            <h4>Ściszone fragmenty</h4>
+            <div class="lista-panelu" id="lista-wyciszen"></div>
+            <p class="pomoc">Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność.</p>
+          </section>
+          <section class="sekcja-panelu" id="sekcja-rozmyc" hidden>
+            <h4>Rozmycia</h4>
+            <div class="lista-panelu" id="lista-rozmyc"></div>
+            <p class="pomoc">Narysuj na obrazie kolejny prostokąt. Sekundy zmieniasz brzegami białego paska pod osią.</p>
+          </section>
+          <section class="sekcja-panelu">
+            <h4>Format</h4>
+            <div class="segmenty" id="formaty" role="radiogroup" aria-label="Format zapisu">
+              <button type="button" class="segment wybrany" data-format="mp4">MP4</button>
+              <button type="button" class="segment" data-format="gif" title="Zapętlony, bez dźwięku, do 15 s">GIF</button>
+              <button type="button" class="segment" data-format="webp" title="Zapętlony, bez dźwięku, do 15 s — mniejszy niż GIF">WebP</button>
+            </div>
+            <p class="pomoc" id="format-uwaga"></p>
+          </section>
+          <section class="sekcja-panelu">
+            <h4>Rozmiar</h4>
+            <div class="segmenty" id="rozmiary"></div>
+          </section>
+          <section class="sekcja-panelu">
+            <h4>Kadr</h4>
+            <div class="segmenty" id="proporcje" role="radiogroup" aria-label="Kadr">
+              <button type="button" class="segment" id="kadr-usun">Cały obraz</button>
+              <button type="button" class="segment" data-proporcje="0">Dowolny</button>
+              <button type="button" class="segment" data-proporcje="1.7777778">16:9</button>
+              <button type="button" class="segment" data-proporcje="0.5625">9:16 TikTok</button>
+              <button type="button" class="segment" data-proporcje="1">1:1</button>
+            </div>
+          </section>
+          <section class="sekcja-panelu opcje-panelu" id="opcje-rozwijane">
+            <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
+            <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
+          </section>
+        </div>
+        <div class="wynik" id="wynik" hidden>
+          <div class="przeciagany wynik-plik" id="wynik-przeciagnij" title="Przeciągnij do Discorda, Eksploratora lub przeglądarki">
+            <span id="wynik-ikona"></span>
+            <div>
+              <div class="tytul-karty" id="wynik-nazwa"></div>
+              <div class="pomoc" id="wynik-opis"></div>
+            </div>
+          </div>
+          <div class="wynik-akcje">
+            <button class="przycisk drugorzedny" id="wynik-otworz">Otwórz</button>
+            <button class="przycisk drugorzedny" id="wynik-kopiuj" title="Potem Ctrl+V w Discordzie">Kopiuj</button>
+            <button class="przycisk drugorzedny" id="wynik-folder">Pokaż w folderze</button>
+          </div>
+        </div>
+        <div class="eksport">
           <div class="postep" id="postep" hidden><div id="postep-pasek"></div></div>
           <span class="pomoc" id="eksport-info" role="status"></span>
           <button class="przycisk glowny" id="eksportuj">Zapisz</button>
         </div>
+      </aside>
+
+      <!-- Okienko po zaznaczeniu fragmentu ścieżki: o ile ściszyć -->
+      <div class="okienko-wyciszenia" id="okienko-wyciszenia" role="dialog" aria-label="Ściszanie fragmentu" hidden>
+        <div class="pomoc" id="wyciszenie-opis"></div>
+        <label class="wyciszenie-glosnosc" for="wyciszenie-suwak"><span>Głośność fragmentu</span><b id="wyciszenie-procent">0%</b></label>
+        <input type="range" id="wyciszenie-suwak" min="0" max="100" step="5" value="0">
+        <button type="button" class="pozycja-okienka glowna" id="wyciszenie-zastosuj">Zastosuj <kbd>Enter</kbd></button>
+        <button type="button" class="pozycja-okienka" id="wyciszenie-wszystkie">Na wszystkich ścieżkach</button>
+        <button type="button" class="pozycja-okienka" id="wyciszenie-usun" hidden>Usuń ściszenie</button>
       </div>
     </div>
   </div>
