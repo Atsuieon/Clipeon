@@ -592,6 +592,8 @@ async function wczytajKlipy() {
   odswiezFiltry();
   odswiezZnaczkiZmian();
   odswiezZaznaczenie();
+  // Edytor otwarty przed wczytaniem listy (np. z dymka): poprzedni / następny klip według nowej listy
+  if (odtwarzany) odswiezNawigacje();
 }
 
 // ---------- Kafelki klipów: nazwa gry, ikona i filtry gier ----------
@@ -3552,6 +3554,17 @@ listen("zakladka", (e) => pokazZakladke(e.payload));
 document.addEventListener("zmiana-jezyka", () => {
   if (!$("widok-klipy").hidden) wczytajKlipy();
 });
+// Kliknięcie w dymek „Klip zapisany” (1.5.8): okno otwiera ten klip w edytorze. Klip czeka w Rust,
+// bo okno mogło być zamknięte — wtedy zabieramy go przy starcie.
+async function otworzKlipZDymka() {
+  const sciezka = await invoke("klip_do_otwarcia").catch(() => null);
+  if (!sciezka || odtwarzany?.sciezka === sciezka) return;
+  const klip = (await invoke("klipy")).find((k) => k.sciezka === sciezka);
+  if (klip) odtworz(klip);
+}
+listen("otworz-klip", otworzKlipZDymka);
+otworzKlipZDymka();
+
 listen("klip-zapisany", () => {
   dymek("Klip zapisany");
   if (!$("widok-klipy").hidden) wczytajKlipy();
