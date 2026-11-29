@@ -765,7 +765,7 @@ $("usun-zaznaczone").addEventListener("click", async () => {
   const lista = [...zaznaczone];
   if (!lista.length) return;
   // Okno Tauri: confirm() zwraca obietnicę — bez await klip szedł do Kosza bez pytania
-  if (!(await confirm(`Przenieść do Kosza: ${odmianaZaznaczonych(lista.length).replace(/ zaznacz\S+$/, "")}? Da się je przywrócić z Kosza.`))) return;
+  if (!(await confirm(`Przenieść do Kosza: ${odmianaZaznaczonych(lista.length).replace(/ zaznacz\S+$/, "")}?`))) return;
   let bledy = 0;
   for (const sciezka of lista) {
     try {
@@ -1034,6 +1034,7 @@ $("okno-odtwarzacza").addEventListener("mouseleave", () => clearTimeout(ukryjSte
 
 function przelaczGraj() {
   const v = $("wideo");
+  if (!$("wynik").hidden) ukryjWynik();
   if (v.paused) {
     if (v.currentTime < zakres.start || v.currentTime >= zakres.koniec - 0.05) v.currentTime = zakres.start;
     v.play().catch(() => {});
@@ -1808,6 +1809,7 @@ const silaRozmycia = (h) => Math.round(Math.max(h, 360) / 40);
 
 function przelaczRozmywanie(wlacz = !rozmywanie) {
   if (wPelnym()) return;
+  if (wlacz) ukryjWynik();
   if (wlacz && !wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — rozmycie niedostępne");
   rozmywanie = wlacz;
   if (rozmywanie) {
@@ -1981,6 +1983,22 @@ $("rozmycia-warstwa").addEventListener("pointerdown", (e) => {
 // Kliknięcie w obraz poza prostokątami chowa ramkę wybranego
 $("scena").addEventListener("pointerdown", (e) => {
   if (wybraneRozmycie >= 0 && !e.target.closest(".rozmycie-ramka")) wybierzRozmycie(-1);
+});
+// Prawy przycisk na rozmyciu (na obrazie albo na jego pasku pod osią czasu): menu z „Usuń”
+function menuRozmycia(e, i) {
+  if (!(i >= 0 && i < rozmycia.length)) return;
+  e.preventDefault();
+  e.stopPropagation();
+  wybierzRozmycie(i);
+  otworzMenu(e.clientX, e.clientY, [["kosz", "Usuń", () => usunRozmycie(i)]]);
+}
+$("rozmycia-warstwa").addEventListener("contextmenu", (e) => {
+  const ramka = e.target.closest(".rozmycie-ramka");
+  if (ramka) menuRozmycia(e, Number(ramka.dataset.i));
+});
+$("pasy-rozmyc").addEventListener("contextmenu", (e) => {
+  const wiersz = e.target.closest(".pas-rozmycia");
+  if (wiersz) menuRozmycia(e, [...$("pasy-rozmyc").children].indexOf(wiersz));
 });
 $("rozmyj").innerHTML = ikona("rozmycie");
 $("rozmyj").addEventListener("click", () => przelaczRozmywanie());
@@ -2370,6 +2388,7 @@ function przelaczKadrowanie() {
   if (wPelnym()) return;
   if (!wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — kadrowanie niedostępne");
   kadrowanie = !kadrowanie;
+  if (kadrowanie) ukryjWynik();
   if (kadrowanie && !kadr) kadr = kadrNaSrodku();
   if (kadrowanie) {
     $("wideo").pause();
@@ -2646,6 +2665,7 @@ $("eksportuj").addEventListener("click", async () => {
   if (!odtwarzany || eksportTrwa) return;
   const klip = odtwarzany;
   const zlecenie = biezaceZlecenie();
+  zrobKadrWyniku();
   try {
     const nowy = await eksportujTeraz(klip, zlecenie);
     if (zlecenie.zastap) {
@@ -2680,16 +2700,82 @@ async function plikDoPrzeciagniecia() {
   return nowy.sciezka;
 }
 
+// ---------- Po zapisie: mniejszy kadr zapisanego pliku w miejscu obrazu ----------
+
 let wynikKlip = null;
+
+/** Rysuje bieżącą klatkę tak, jak wyjdzie w pliku: z kadrem i rozmyciami (zanim zapis zwolni podgląd). */
+function zrobKadrWyniku() {
+  const v = $("wideo");
+  const c = $("wynik-kadr");
+  const ctx = c.getContext("2d");
+  const [W, H] = [v.videoWidth, v.videoHeight];
+  if (!W || !H || v.readyState < 2) {
+    [c.width, c.height] = [16, 9];
+    ctx.fillStyle = "#0b0b0b";
+    return ctx.fillRect(0, 0, 16, 9);
+  }
+  const k = kadr ? { x: kadr.x, y: kadr.y, szer: kadr.szer, wys: kadr.wys } : { x: 0, y: 0, szer: W, wys: H };
+  const skala = Math.min(1, 1280 / k.szer);
+  c.width = Math.max(1, Math.round(k.szer * skala));
+  c.height = Math.max(1, Math.round(k.wys * skala));
+  const rysuj = () => ctx.drawImage(v, k.x, k.y, k.szer, k.wys, 0, 0, c.width, c.height);
+  rysuj();
+  const t = v.currentTime;
+  for (const r of rozmycia) {
+    if (t < r.od || t > r.koniec) continue;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect((r.x - k.x) * skala, (r.y - k.y) * skala, r.szer * skala, r.wys * skala);
+    ctx.clip();
+    ctx.filter = `blur(${silaRozmycia(H) * skala}px)`;
+    rysuj();
+    ctx.restore();
+  }
+}
+
+/** Rozmiar kadru: tyle, ile zostaje w scenie po nazwie i przyciskach, najwyżej 62% szerokości. */
+function ulozWynik() {
+  const el = $("wynik");
+  if (el.hidden) return;
+  const c = $("wynik-kadr");
+  const scena = $("scena");
+  const reszta = el.querySelector(".po-zapisie-gora").offsetHeight + el.querySelector(".wynik-akcje").offsetHeight;
+  const maxW = Math.max(120, Math.min(scena.clientWidth * 0.62, scena.clientWidth - 36 - 112 - 4));
+  const maxH = Math.max(60, scena.clientHeight - 36 - 38 - 36 - reszta - 4);
+  const s = Math.min(maxW / c.width, maxH / c.height);
+  c.style.width = `${Math.floor(c.width * s)}px`;
+  c.style.height = `${Math.floor(c.height * s)}px`;
+}
+new ResizeObserver(ulozWynik).observe($("scena"));
 
 function pokazWynik(klip) {
   wynikKlip = klip;
+  $("wideo").pause();
+  $("wynik-znak").innerHTML = zIkona("ptaszek", "Zapisano");
   $("wynik-nazwa").textContent = klip.nazwa;
-  $("wynik-opis").textContent = `${formatMB(klip.rozmiar)} · przeciągnij do Discorda, Eksploratora lub przeglądarki`;
+  $("wynik-nazwa").title = klip.nazwa;
+  $("wynik-opis").textContent = `${formatMB(klip.rozmiar)} · przeciągnij obraz do Discorda, Eksploratora lub przeglądarki`;
   // GIF / WebP nie odtworzy się w podglądzie klipu
   $("wynik-otworz").hidden = !/\.mp4$/i.test(klip.sciezka);
   $("wynik").hidden = false;
+  ulozWynik();
 }
+
+function ukryjWynik() {
+  $("wynik").hidden = true;
+}
+
+$("wynik-wroc").addEventListener("click", ukryjWynik);
+// Zmiana w panelu, na osi czasu czy ścieżkach (i odtwarzanie, w przelaczGraj): wracamy do edycji
+$("odtwarzacz").addEventListener(
+  "pointerdown",
+  (e) => {
+    if ($("wynik").hidden || e.target.closest("#wynik, .pasek, .eksport, #menu")) return;
+    ukryjWynik();
+  },
+  true,
+);
 
 przeciagalny($("wynik-przeciagnij"), () => wynikKlip && wynikKlip.sciezka);
 $("wynik-folder").addEventListener("click", () => wynikKlip && pokazWFolderze(wynikKlip));
@@ -2762,6 +2848,20 @@ let klipMenu = null;
 
 function pokazMenu(x, y, klip) {
   klipMenu = klip;
+  const pozycje = [["nozyczki", "Przytnij…", () => odtworz(klip)]];
+  for (const mb of ROZMIARY.slice(1)) {
+    if (mb * 1e6 < klip.rozmiar) pozycje.push(["kompresja", `Kompresuj do ${mb} MB`, () => kompresuj(klip, mb)]);
+  }
+  pozycje.push(
+    ["kopiuj", "Kopiuj (wklej Ctrl+V w Discordzie)", () => kopiujKlip(klip)],
+    ["folder", "Pokaż w folderze", () => pokazWFolderze(klip)],
+    ["kosz", "Usuń", () => usun(klip)],
+  );
+  otworzMenu(x, y, pozycje);
+}
+
+/** Menu pod prawym przyciskiem: pozycje to [ikona, tekst, akcja]. */
+function otworzMenu(x, y, pozycje) {
   const m = $("menu");
   m.replaceChildren();
   const pozycja = (ikonaNazwa, tekst, akcja) => {
@@ -2774,13 +2874,7 @@ function pokazMenu(x, y, klip) {
     });
     m.append(b);
   };
-  pozycja("nozyczki", "Przytnij…", () => odtworz(klip));
-  for (const mb of ROZMIARY.slice(1)) {
-    if (mb * 1e6 < klip.rozmiar) pozycja("kompresja", `Kompresuj do ${mb} MB`, () => kompresuj(klip, mb));
-  }
-  pozycja("kopiuj", "Kopiuj (wklej Ctrl+V w Discordzie)", () => kopiujKlip(klip));
-  pozycja("folder", "Pokaż w folderze", () => pokazWFolderze(klip));
-  pozycja("kosz", "Usuń", () => usun(klip));
+  for (const [ikonaNazwa, tekst, akcja] of pozycje) pozycja(ikonaNazwa, tekst, akcja);
   m.hidden = false;
   const { width, height } = m.getBoundingClientRect();
   m.style.left = `${Math.min(x, innerWidth - width - 8)}px`;
@@ -2795,6 +2889,10 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (nasluchSkrotu) return;
+  if (e.key === "Escape" && !$("menu").hidden) {
+    ukryjMenu();
+    return;
+  }
   if (e.key === "Escape" && !$("okienko-wyciszenia").hidden) {
     zamknijOkienkoWyciszenia();
     return;
@@ -3459,6 +3557,9 @@ for (const [id, ik, tytul] of [
 $("odtw-zamknij").innerHTML = zIkona("wstecz", "Klipy");
 $("pusto-ikona").innerHTML = ikona("film");
 $("wynik-ikona").innerHTML = ikona("przeciagnij");
+$("wynik-otworz").innerHTML = zIkona("graj", "Otwórz");
+$("wynik-kopiuj").innerHTML = zIkona("kopiuj", "Kopiuj");
+$("wynik-folder").innerHTML = zIkona("folder", "Pokaż w folderze");
 odswiezPrzyciskGraj();
 
 // Zakładka startowa (wczytuje też ustawienia)

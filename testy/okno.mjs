@@ -1483,6 +1483,61 @@ await strona.click("#eksportuj");
 await strona.waitForTimeout(300);
 zl = await v(() => window.__zlecenia?.at(-1));
 sprawdz(zl?.rozmycia?.length === 1 && Number.isInteger(zl.rozmycia[0].x) && Number.isInteger(zl.rozmycia[0].szer) && Math.abs(zl.rozmycia[0].od - 5) < 0.3, `zlecenie bez rozmycia: ${JSON.stringify(zl)}`);
+// Po zapisie (brosky 1.5.8): w miejscu obrazu mniejszy kadr w kropkowanej ramce, nad nim nazwa, pod nim przyciski
+await strona.waitForTimeout(150);
+const poZapisie = await v(() => {
+  const r = (s) => {
+    const b = document.querySelector(s).getBoundingClientRect();
+    return { x: b.x, y: b.y, w: b.width, h: b.height };
+  };
+  return {
+    widac: !$("wynik").hidden && $("scena").contains($("wynik")),
+    scena: r("#scena"), kadr: r("#wynik-kadr"), gora: r(".po-zapisie-gora"), akcje: r(".po-zapisie .wynik-akcje"), uchwyt: r("#wynik-ikona"),
+    ramka: getComputedStyle(document.querySelector(".po-zapisie-karta")).borderTopStyle,
+    pauza: $("wideo").paused,
+    znak: $("wynik-znak").textContent.trim(),
+    przyciski: [...document.querySelectorAll(".po-zapisie .wynik-akcje .przycisk")].filter((b) => !b.hidden).map((b) => b.textContent.trim()),
+  };
+});
+sprawdz(poZapisie.widac && poZapisie.pauza && poZapisie.znak === "Zapisano", `po zapisie nie widać karty w miejscu obrazu: ${JSON.stringify(poZapisie)}`);
+sprawdz(poZapisie.ramka === "dashed", `karta po zapisie bez kropkowanej ramki: ${poZapisie.ramka}`);
+sprawdz(poZapisie.kadr.w > 100 && poZapisie.kadr.w <= poZapisie.scena.w * 0.63 && poZapisie.kadr.y + poZapisie.kadr.h <= poZapisie.scena.y + poZapisie.scena.h,
+  `kadr po zapisie nie mieści się w scenie: ${JSON.stringify(poZapisie)}`);
+sprawdz(poZapisie.gora.y + poZapisie.gora.h <= poZapisie.kadr.y && poZapisie.akcje.y >= poZapisie.kadr.y + poZapisie.kadr.h && poZapisie.uchwyt.x + poZapisie.uchwyt.w <= poZapisie.kadr.x,
+  `układ po zapisie (nazwa nad, przyciski pod, uchwyt z lewej): ${JSON.stringify(poZapisie)}`);
+const zOtworz = await v(() => /\.mp4$/i.test(wynikKlip.sciezka));
+sprawdz(poZapisie.przyciski.join("|") === (zOtworz ? "Otwórz|" : "") + "Kopiuj|Pokaż w folderze", `przyciski po zapisie: ${poZapisie.przyciski}`);
+await v(() => ($("dymek").hidden = true));
+await zrzut("14-po-zapisie");
+await kliknij("#wynik-wroc");
+sprawdz(await strona.isHidden("#wynik"), "„Wróć do edycji” nie chowa karty po zapisie");
+await v(() => pokazWynik(wynikKlip));
+await strona.keyboard.press(" ");
+sprawdz(await strona.isHidden("#wynik"), "spacja (odtwarzanie) nie chowa karty po zapisie");
+await v(() => $("wideo").pause());
+// Prawy przycisk na rozmyciu: menu z samym „Usuń”
+const zapasRozmycia = await v(() => ({ ...rozmycia[0] }));
+await v(() => {
+  $("wideo").currentTime = 8;
+  odswiezGlowice();
+  ulozRozmycia();
+});
+await strona.waitForTimeout(100);
+await strona.locator(".rozmycie-ramka").click({ button: "right" });
+const menuRozm = await v(() => !$("menu").hidden && [...$("menu").querySelectorAll("button")].map((b) => b.textContent.trim()));
+sprawdz(JSON.stringify(menuRozm) === '["Usuń"]', `prawy przycisk na rozmyciu: ${JSON.stringify(menuRozm)}`);
+await kliknij("#menu button");
+sprawdz(await v(() => rozmycia.length === 0 && $("menu").hidden), "„Usuń” z menu nie usuwa rozmycia");
+// To samo na pasku sekund pod osią
+await strona.evaluate((r) => {
+  rozmycia.push(r);
+  ulozRozmycia();
+  odswiezEdytor();
+}, zapasRozmycia);
+await strona.locator("#pasy-rozmyc .pas-zakres").click({ button: "right" });
+sprawdz(await v(() => !$("menu").hidden && wybraneRozmycie === 0), "prawy przycisk na pasku rozmycia nie otwiera menu");
+await strona.keyboard.press("Escape");
+sprawdz(await v(() => $("menu").hidden && rozmycia.length === 1), "Esc nie zamyka menu rozmycia");
 await v(() => {
   $("wynik").hidden = true;
   odswiezEdytor();

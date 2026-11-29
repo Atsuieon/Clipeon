@@ -328,7 +328,7 @@ select option { background: #0a0a0a; }
   width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0;
   display: grid; grid-template-rows: minmax(0, 1fr) auto;
 }
-.okno-odtwarzacza.pelny .pasek, .okno-odtwarzacza.pelny .eksport, .okno-odtwarzacza.pelny .wynik, .okno-odtwarzacza.pelny .przycinanie { display: none; }
+.okno-odtwarzacza.pelny .pasek, .okno-odtwarzacza.pelny .eksport, .okno-odtwarzacza.pelny .po-zapisie, .okno-odtwarzacza.pelny .przycinanie { display: none; }
 .okno-odtwarzacza.pelny .scena { height: 100%; min-height: 0; }
 .okno-odtwarzacza.pelny video { height: 100%; max-height: none; object-fit: contain; background: #000; }
 /* Pod sterowaniem wysokie przyciemnienie od dołu (jak w serwisach z filmami), żeby przyciski
@@ -394,12 +394,6 @@ select option { background: #0a0a0a; }
 #postep-pasek { height: 100%; width: 0; background: #fff; transition: width var(--czas); }
 
 /* Wynik do przeciągnięcia */
-.wynik { display: flex; align-items: center; gap: 10px; margin: 0 22px 20px; padding: 12px; border: 1px dashed #3a3a3a; border-radius: 18px; }
-.wynik-plik { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; padding: 4px 8px; border-radius: 12px; transition: background var(--czas); }
-.wynik-plik:hover { background: var(--hover); }
-.wynik-plik .pomoc, .wynik-plik .tytul-karty { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wynik-plik > div { min-width: 0; }
-.wynik { flex-wrap: wrap; }
 .przeciagany { cursor: grab; }
 /* Przeciągany podgląd/karta: maleje i blednie (pod kursorem jest miniatura pliku) */
 .okno-odtwarzacza video, .klip { transition: opacity 200ms, transform 200ms, border-color var(--czas), background-color var(--czas); }
@@ -449,7 +443,6 @@ select option { background: #0a0a0a; }
   .okno-odtwarzacza .naglowek-akcje .przycisk span { display: none; }
   .okno-odtwarzacza .naglowek-akcje .przycisk { padding: 9px; }
   .sterowanie, .eksport { padding-left: 14px; padding-right: 14px; }
-  .wynik { margin-left: 14px; margin-right: 14px; }
   .zakres-tekst { min-width: 0; }
   .etykieta { min-width: 0; width: 100%; }
 }
@@ -490,7 +483,6 @@ select option { background: #0a0a0a; }
 .eksport-opcje { gap: 16px; }
 .grupa { gap: 8px; }
 .etykieta { min-width: 120px; }
-.wynik { margin: 0 24px 24px; padding: 8px 8px 8px 16px; border-radius: 16px; border-color: #2a2a2a; }
 
 /* Uchwyty przycinania: większe, z uchwytem w środku i obwódką po najechaniu */
 .uchwyt {
@@ -1284,9 +1276,6 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 .studio-panel #eksport-info { font-size: 12px; line-height: 16px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .studio-panel #eksport-info:empty { display: none; }
 .studio-panel #eksportuj { justify-content: center; width: 100%; padding: 12px 20px; font-size: 14.5px; font-weight: 600; }
-.studio-panel .wynik { flex: none; flex-direction: column; align-items: stretch; gap: 8px; margin: 0 14px 12px 18px; padding: 10px; border-radius: 14px; }
-.wynik-akcje { display: flex; flex-wrap: wrap; gap: 6px; }
-.wynik-akcje .przycisk { padding: 6px 12px; font-size: 12.5px; }
 .okno-odtwarzacza.animacja #dokladnie-wiersz { display: none; }
 
 /* Wąskie okno: panel pod spodem, całość się przewija */
@@ -1299,3 +1288,28 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
   .nawigacja-klipow .czas { display: none; }
   body:has(#odtwarzacz:not([hidden])) .dymek { left: 50%; }
 }
+
+/* Po zapisie (1.5.8): w miejscu obrazu mniejszy kadr z zapisanego pliku w kropkowanej ramce —
+   nad nim nazwa i rozmiar, pod nim Otwórz / Kopiuj / Pokaż w folderze. Kadr (z uchwytem ⠿) da się
+   przeciągnąć do Discorda; „Wróć do edycji”, odtwarzanie albo zmiana w panelu chowają ten widok. */
+.po-zapisie { position: absolute; inset: 0; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 18px; background: #000; }
+.po-zapisie[hidden] { display: none; }
+.po-zapisie-karta {
+  display: flex; flex-direction: column; align-items: center; gap: 18px; max-width: 100%; max-height: 100%;
+  padding: 18px 56px 20px; border: 1.5px dashed #3a3a3a; border-radius: 22px;
+}
+.po-zapisie-gora { display: flex; flex-direction: column; align-items: center; gap: 4px; text-align: center; max-width: 100%; min-width: 0; }
+.po-zapisie-znak { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--pomoc); }
+.po-zapisie-znak svg { width: 14px; height: 14px; }
+.po-zapisie-nazwa { max-width: 100%; font-size: 20px; font-weight: 500; color: var(--tytul); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.po-zapisie-gora .pomoc { font-size: 13px; }
+.po-zapisie-obraz { position: relative; display: block; line-height: 0; }
+.po-zapisie-obraz canvas { display: block; border: 1px solid rgba(255, 255, 255, .16); border-radius: 3px; box-shadow: 0 20px 60px rgba(0, 0, 0, .55); background: #0b0b0b; }
+.po-zapisie-uchwyt { position: absolute; top: 0; bottom: 0; left: -40px; width: 26px; display: grid; place-items: center; color: var(--pomoc); transition: color var(--czas); }
+.po-zapisie-uchwyt svg { width: 18px; height: 18px; }
+.po-zapisie-obraz:hover .po-zapisie-uchwyt { color: var(--tytul); }
+.po-zapisie .wynik-akcje { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.po-zapisie .wynik-akcje .przycisk { height: 40px; padding: 0 20px; border-radius: 999px; font-size: 14px; }
+.po-zapisie-wroc { position: absolute; top: 14px; right: 14px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
+/* Obraz pod spodem i tak jest zasłonięty — chowamy go (warstwa wideo pod zaokrągloną sceną zostawiała jasne rogi) */
+.scena:has(> .po-zapisie:not([hidden])) video { visibility: hidden; }
