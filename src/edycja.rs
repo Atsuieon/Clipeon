@@ -113,33 +113,23 @@ pub fn sila_rozmycia(h: u32) -> f64 {
     (h.max(360) as f64 / 40.0).round()
 }
 
-/// Filtry rozmycia prostokątów: każdy wycinek jest rozmywany (gauss) i nakładany z miękkimi brzegami
-/// (maska: biały prostokąt na czarnym tle, też rozmyta; crop+lut+pad, bo drawbox na całej klatce jest wolny), w wybranych sekundach. Wnętrze prostokąta jest zawsze
-/// rozmyte w pełni — miękkie przejście leży na zewnątrz. Zwraca łańcuch do -vf (wejście i wyjście
-/// bez etykiet). `start` i `dlugosc` to wycinek klipu (czas filtrów liczy się od jego początku).
+/// Filtry rozmycia prostokątów: każdy prostokąt jest wycinany, rozmywany (gauss) i kładziony z powrotem
+/// w to samo miejsce, w wybranych sekundach — rozmycie jest tylko w zaznaczonej ramce, nic nie wychodzi
+/// poza nią. Zwraca łańcuch do -vf (wejście i wyjście bez etykiet). `start` i `dlugosc` to wycinek klipu (czas filtrów liczy się od jego początku).
 fn filtr_rozmyc(lista: &[Rozmycie], start: f64, dlugosc: f64, w: u32, h: u32) -> Option<String> {
     let sigma = sila_rozmycia(h);
-    // Pas miękkiego przejścia na zewnątrz prostokąta
-    let m = ((h.max(360) as f64 / 45.0).round() as u32 + 1) & !1;
     let mut czesci = Vec::new();
     for (i, r) in lista.iter().enumerate() {
         let (a, b) = (r.od - start, r.koniec - start);
         if b <= 0.0 || a >= dlugosc || r.szer < 4 || r.wys < 4 || w < 16 || h < 16 {
             continue;
         }
-        // Prostokąt w granicach obrazu, parzyste wartości (yuv420p)
+        // Prostokąt w granicach obrazu, parzyste wartości (yuv420p). Rozmycie jest tylko w nim:
+        // wycinamy dokładnie ten prostokąt, rozmywamy i kładziemy z powrotem w to samo miejsce
         let szer = r.szer.min(w) & !1;
         let wys = r.wys.min(h) & !1;
         let x = r.x.min(w - szer) & !1;
         let y = r.y.min(h - wys) & !1;
-        // Wycinek z zapasem na miękkie brzegi (przy krawędzi obrazu bez zapasu)
-        let (ex, ey) = (x.saturating_sub(m) & !1, y.saturating_sub(m) & !1);
-        let ew = ((x + szer + m).min(w) - ex) & !1;
-        let eh = ((y + wys + m).min(h) - ey) & !1;
-        // Jasna część maski = prostokąt powiększony o pół pasa; rozmycie maski (σ = m/6) mieści się w pasie
-        let (bx, by) = (x.saturating_sub(m / 2).max(ex) - ex, y.saturating_sub(m / 2).max(ey) - ey);
-        let bw = (x + szer + m / 2).min(ex + ew) - ex - bx;
-        let bh = (y + wys + m / 2).min(ey + eh) - ey - by;
         let kiedy = if a <= 0.01 && b >= dlugosc - 0.01 {
             String::new()
         } else {
@@ -147,10 +137,7 @@ fn filtr_rozmyc(lista: &[Rozmycie], start: f64, dlugosc: f64, w: u32, h: u32) ->
         };
         let poprzedni = if czesci.is_empty() { "" } else { "," };
         czesci.push(format!(
-            "{poprzedni}split[zo{i}][zw{i}];[zw{i}]crop={ew}:{eh}:{ex}:{ey},gblur=sigma={sigma},split[zk{i}][zl{i}];\
-             [zl{i}]extractplanes=y,crop={bw}:{bh}:{bx}:{by},lut=c0=255,pad={ew}:{eh}:{bx}:{by}:color=black,gblur=sigma={ms:.1}[zm{i}];\
-             [zk{i}][zm{i}]alphamerge[zr{i}];[zo{i}][zr{i}]overlay={ex}:{ey}{kiedy}",
-            ms = (m as f64 / 6.0).max(1.0),
+            "{poprzedni}split[zo{i}][zw{i}];[zw{i}]crop={szer}:{wys}:{x}:{y},gblur=sigma={sigma}[zr{i}];[zo{i}][zr{i}]overlay={x}:{y}{kiedy}"
         ));
     }
     (!czesci.is_empty()).then(|| czesci.concat())
@@ -578,17 +565,16 @@ mod testy {
     #[test]
     fn rozmycie_w_granicach_obrazu_i_w_wybranych_sekundach() {
         let r = |x, y, szer, wys, od, koniec| Rozmycie { x, y, szer, wys, od, koniec };
-        // Cały klip: bez „enable”; prostokąt z zapasem 24 px na miękkie brzegi
+        // Cały klip: bez „enable”; rozmyty jest dokładnie zaznaczony prostokąt, nic poza nim
         let f = filtr_rozmyc(&[r(100, 100, 400, 100, 0.0, 20.0)], 0.0, 20.0, 1920, 1080).unwrap();
-        assert!(f.starts_with("split[zo0][zw0];[zw0]crop=448:148:76:76,gblur=sigma=27,"), "{f}");
-        assert!(f.ends_with("[zo0][zr0]overlay=76:76"), "{f}");
-        // Wybrane sekundy liczone od początku wycinka; prostokąt przy krawędzi bez zapasu za obrazem
+        assert_eq!(f, "split[zo0][zw0];[zw0]crop=400:100:100:100,gblur=sigma=27[zr0];[zo0][zr0]overlay=100:100");
+        // Wybrane sekundy liczone od początku wycinka; prostokąt przycięty do obrazu
         let f = filtr_rozmyc(&[r(0, 1000, 5000, 200, 5.0, 8.0)], 2.0, 10.0, 1920, 1080).unwrap();
-        assert!(f.contains("crop=1920:224:0:856"), "{f}");
+        assert!(f.contains("crop=1920:200:0:880"), "{f}");
         assert!(f.ends_with(":enable='between(t,3.000,6.000)'"), "{f}");
         // Dwa prostokąty jeden po drugim; rozmycie poza wycinkiem pomijane
         let f = filtr_rozmyc(&[r(10, 10, 50, 50, 0.0, 5.0), r(500, 500, 50, 50, 0.0, 5.0), r(0, 0, 50, 50, 30.0, 40.0)], 0.0, 5.0, 1280, 720).unwrap();
-        assert!(f.contains("overlay=0:0,split[zo1][zw1]"), "{f}");
+        assert!(f.contains("overlay=10:10,split[zo1][zw1]"), "{f}");
         assert!(!f.contains("zo2"), "{f}");
         assert_eq!(filtr_rozmyc(&[], 0.0, 5.0, 1280, 720), None);
     }

@@ -1799,12 +1799,10 @@ function wzmocnienie(i, t) {
 // ---------- Edytor: rozmycie prostokątem ----------
 // Przycisk z kropelką (albo B) włącza rysowanie: przeciągnij po obrazie, żeby dodać prostokąt. Prostokąt
 // przesuwa się za środek, rogi zmieniają rozmiar; kliknięcie obok chowa ramkę (zostaje samo rozmycie).
-// Rozmycie jest mocne i gładkie, z miękkimi brzegami — ta sama siła co w zapisie (edycja.rs: sila_rozmycia).
+// Rozmycie jest mocne i gładkie, tylko w środku ramki — ta sama siła co w zapisie (edycja.rs: sila_rozmycia).
 // Sekundy: biały pasek pod osią czasu (na start cały klip).
 
 const silaRozmycia = (h) => Math.round(Math.max(h, 360) / 40);
-// Pas miękkiego brzegu na zewnątrz prostokąta (jak w edycja.rs: filtr_rozmyc)
-const brzegRozmycia = (h) => (Math.round(Math.max(h, 360) / 45) + 1) & ~1;
 
 function przelaczRozmywanie(wlacz = !rozmywanie) {
   if (wPelnym()) return;
@@ -1853,7 +1851,6 @@ function ulozRozmycia() {
   Object.assign(warstwa.style, { left: `${p.x}px`, top: `${p.y}px`, width: `${p.szer}px`, height: `${p.wys}px` });
   const h = wymiaryKlipu()[1];
   const sila = silaRozmycia(h) * p.skala;
-  const brzeg = brzegRozmycia(h) * p.skala;
   // Elementy przebudowujemy tylko przy zmianie ich liczby (przeciąganie przesuwa istniejące)
   if (warstwa.childElementCount !== rozmycia.length * 2) {
     warstwa.replaceChildren();
@@ -1872,15 +1869,11 @@ function ulozRozmycia() {
   }
   rozmycia.forEach((r, i) => {
     const [efekt, ramka] = [warstwa.children[i * 2], warstwa.children[i * 2 + 1]];
-    Object.assign(efekt.style, {
-      left: `${r.x * p.skala - brzeg}px`,
-      top: `${r.y * p.skala - brzeg}px`,
-      width: `${r.szer * p.skala + 2 * brzeg}px`,
-      height: `${r.wys * p.skala + 2 * brzeg}px`,
-    });
+    // Efekt leży dokładnie pod ramką: poza nią obraz zostaje ostry
+    const polozenie = { left: `${r.x * p.skala}px`, top: `${r.y * p.skala}px`, width: `${r.szer * p.skala}px`, height: `${r.wys * p.skala}px` };
+    Object.assign(efekt.style, polozenie);
     efekt.style.setProperty("--sila", `${sila.toFixed(1)}px`);
-    efekt.style.setProperty("--brzeg", `${brzeg.toFixed(1)}px`);
-    Object.assign(ramka.style, { left: `${r.x * p.skala}px`, top: `${r.y * p.skala}px`, width: `${r.szer * p.skala}px`, height: `${r.wys * p.skala}px` });
+    Object.assign(ramka.style, polozenie);
     ramka.classList.toggle("wybrana", i === wybraneRozmycie);
     ramka.querySelector(".rozmycie-etykieta").textContent = `Rozmycie · ${calyKlip(r) ? "cały klip" : `${formatCzas(r.od)}–${formatCzas(r.koniec)}`}`;
   });

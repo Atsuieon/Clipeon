@@ -1416,7 +1416,7 @@ sprawdz((await v(() => wyciszenia.length)) === 0 && (await strona.isHidden("#oki
 await strona.click("#cofnij-edycje");
 await strona.keyboard.press("b");
 sprawdz(await v(() => rozmywanie && $("rozmyj").getAttribute("aria-pressed") === "true"), "B nie włącza rozmywania");
-sprawdz(await strona.isVisible("#podpowiedz-rozmycia"), "brak podpowiedzi „Narysuj prostokąt…”");
+sprawdz(await strona.isVisible("#podpowiedz-rozmycia"), "brak podpowiedzi „Zaznacz, co rozmyć”");
 const obraz = await v(() => {
   const p = prostokatObrazu();
   const r = $("scena").getBoundingClientRect();
@@ -1431,6 +1431,13 @@ let rz = await v(() => rozmycia.map((r) => ({ ...r })));
 sprawdz(rz.length === 1 && Math.abs(rz[0].x / 192 - 0.2) < 0.05 && Math.abs(rz[0].szer / 192 - 0.3) < 0.05 && Math.abs(rz[0].y / 108 - 0.2) < 0.05 && rz[0].od === 0 && Math.abs(rz[0].koniec - 20) < 0.1,
   `narysowany prostokąt rozmycia: ${JSON.stringify(rz)}`);
 sprawdz(await v(() => getComputedStyle(document.querySelector(".rozmycie")).backdropFilter.includes("blur")), "podgląd rozmycia nie rozmywa");
+// Rozmycie jest tylko w ramce (brosky 1.5.8): efekt nie wychodzi poza zaznaczony prostokąt
+await strona.waitForTimeout(150);
+const [efektR, ramkaR] = await v(() => [".rozmycie", ".rozmycie-ramka"].map((s) => {
+  const r = document.querySelector(s).getBoundingClientRect();
+  return { x: r.x, y: r.y, width: r.width, height: r.height };
+}));
+sprawdz(["x", "y", "width", "height"].every((k) => Math.abs(efektR[k] - ramkaR[k]) < 0.5), `rozmycie wychodzi poza ramkę: ${JSON.stringify([efektR, ramkaR])}`);
 sprawdz((await strona.locator("#pasy-rozmyc .pas-rozmycia").count()) === 1 && (await strona.isVisible("#pasy-rozmyc")), "brak białego paska sekund rozmycia pod osią");
 // Lewy brzeg paska → od 5 s; poza tymi sekundami rozmycia nie widać
 const lewe = await strona.locator("#pasy-rozmyc .ucho.lewe").boundingBox();

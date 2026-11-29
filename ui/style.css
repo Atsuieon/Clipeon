@@ -1223,11 +1223,11 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 .rozmycie {
   position: absolute; pointer-events: none;
   -webkit-backdrop-filter: blur(var(--sila)); backdrop-filter: blur(var(--sila));
-  -webkit-mask-image: linear-gradient(90deg, transparent, #000 var(--brzeg), #000 calc(100% - var(--brzeg)), transparent), linear-gradient(180deg, transparent, #000 var(--brzeg), #000 calc(100% - var(--brzeg)), transparent);
-  -webkit-mask-composite: source-in; mask-composite: intersect;
+  /* Rozmycie tylko w ramce: nic nie wychodzi poza prostokąt (tak samo w zapisanym pliku) */
+  overflow: hidden;
 }
 .rozmycie.poza-czasem { visibility: hidden; }
-.rozmycie-ramka { position: absolute; pointer-events: auto; cursor: move; border: 1.5px solid transparent; border-radius: 6px; touch-action: none; }
+.rozmycie-ramka { position: absolute; box-sizing: border-box; pointer-events: auto; cursor: move; border: 1.5px solid transparent; touch-action: none; }
 .rozmycie-ramka:hover { border-color: rgba(255, 255, 255, 0.35); }
 .rozmycie-ramka.wybrana { border-color: #fff; }
 .rozmycia-warstwa.nieaktywna .rozmycie-ramka { pointer-events: none; }
