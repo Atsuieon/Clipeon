@@ -72,6 +72,11 @@ function udawanyTauri() {
     gry: () => [{ nazwa: "Gra testowa", proces: "gra.exe" }, { nazwa: "Druga gra", proces: "druga.exe" }],
     monitory: () => [{ id: "\\\\.\\DISPLAY1", numer: 1, glowny: true, nazwa: "Monitor", opis: "Ekran 1", szerokosc: 1920, wysokosc: 1080, hz: 144, hdr: false }],
     klipy: () => window.__klipy || [],
+    klip_do_otwarcia: () => {
+      const k = window.__klipZDymka || null;
+      window.__klipZDymka = null;
+      return k;
+    },
     miniatura: (a) => window.__miniatury?.[a.sciezka] || null,
     ikona_programu: (a) => window.__ikony?.[a.nazwa] || null,
     przelacz_film: () => {
@@ -1500,6 +1505,16 @@ await v(() => wybierzRozmycie(0));
 await strona.keyboard.press("Delete");
 sprawdz((await v(() => rozmycia.length)) === 0 && (await strona.locator("#pasy-rozmyc .pas-rozmycia").count()) === 0, "Delete nie usuwa wybranego rozmycia");
 await strona.click("#cofnij-edycje");
+// Kliknięcie w dymek „Klip zapisany” otwiera ten klip w edytorze (1.5.8)
+await v(() => zamknijOdtwarzacz());
+await strona.evaluate((k) => {
+  window.__klipy = [k];
+  window.__klipZDymka = k.sciezka;
+  return otworzKlipZDymka();
+}, klip);
+await strona.waitForTimeout(200);
+sprawdz((await v(() => odtwarzany?.sciezka)) === klip.sciezka && (await strona.isVisible("#odtwarzacz")), "kliknięcie w dymek klipu nie otwiera go w edytorze");
+sprawdz((await v(() => window.__klipZDymka)) === null, "klip z dymka nie został zabrany");
 // Poprzedni / następny klip z listy
 await v(() => zamknijOdtwarzacz());
 await strona.evaluate((k) => {

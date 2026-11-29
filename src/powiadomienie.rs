@@ -1,7 +1,8 @@
 // Dymek w prawym górnym rogu monitora z grą: natywne okno warstwowe (UpdateLayeredWindow) rysowane
 // w pamięci. Po zapisie klipu pokazuje kadr z niego, jego długość i nazwę gry; pozostałe dymki
 // (błędy, alarm, aktualizacja) to tytuł z opisem i kropką stanu. Wygląd liczy rysunek_dymka.rs. Bez WebView — lekkie i niezawodne nad grą:
-// zawsze na wierzchu, bez aktywacji (gra nie traci fokusu), przezroczyste dla myszy,
+// zawsze na wierzchu, bez aktywacji (gra nie traci fokusu), przezroczyste dla myszy (poza dymkami
+// z akcją po kliknięciu: „Klip zapisany” otwiera klip, alarm i aktualizacja — okno),
 // pomijane przez menedżery okien kafelkowych (styl okna-narzędzia).
 pub use crate::rysunek_dymka::{Kadr, Wybor, czas, rozmiar_kadru};
 use crate::rysunek_dymka::{Prostokat, Uklad, rysuj, rysuj_pasek};
@@ -16,7 +17,7 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos, MSG, PM_REMOVE, PeekMessageW,
     RegisterClassW, SW_SHOWNOACTIVATE, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, ShowWindow, TranslateMessage, ULW_ALPHA, UpdateLayeredWindow, WNDCLASSW,
     WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
@@ -269,6 +270,13 @@ fn pokaz_wewn(
                 }
                 postoj = (t - wejscie).max(0.0);
                 t = start.elapsed().as_secs_f32();
+            }
+            // Kursor nad klikalnym dymkiem wstrzymuje odliczanie (zdąży się w niego kliknąć)
+            if klik.is_some() && postoj.is_finite() && t >= wejscie && t < wejscie + postoj {
+                let mut k = POINT::default();
+                if GetCursorPos(&mut k).is_ok() && k.x >= x_cel && k.x < x_cel + szer && k.y >= y && k.y < y + wys {
+                    postoj = postoj.max(t - wejscie + 0.6);
+                }
             }
             if t > wejscie + postoj + wyjscie {
                 break;

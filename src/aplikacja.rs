@@ -381,7 +381,7 @@ const CZEKANIE_NA_KADR: std::time::Duration = std::time::Duration::from_millis(2
 fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas: &str, film: Option<(f64, bool)>) {
     let zamowienie = crate::powiadomienie::zamow();
     let Some(miejsce) = miejsce_dymka(app) else { return };
-    let (plik, tytul, zapas) = (plik.to_path_buf(), t(tytul), t(zapas));
+    let (plik, tytul, zapas, app) = (plik.to_path_buf(), t(tytul), t(zapas), app.clone());
     std::thread::spawn(move || {
         let (szer, wys) = crate::powiadomienie::rozmiar_kadru(miejsce.skala);
         let kadr = klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR);
@@ -389,8 +389,13 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         if !crate::powiadomienie::aktualny(zamowienie) {
             return;
         }
+        // Kliknięcie w dymek otwiera ten klip w edytorze Clipeona
+        let klik: Box<dyn FnOnce() + Send> = {
+            let plik = plik.clone();
+            Box::new(move || otworz_klip_z_dymka(&app, plik, film.is_some()))
+        };
         let Some((piksele, sekundy, gra)) = kadr else {
-            return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, false, false, None, None);
+            return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, false, false, Some(klik), None);
         };
         let pulpit = plik.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Clipeon_Pulpit_"));
         let opis = match (film.is_some_and(|(_, czesci)| czesci), gra.is_empty(), pulpit) {
@@ -401,8 +406,25 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         };
         let sekundy = film.map_or(sekundy, |(s, _)| s);
         let kadr = crate::powiadomienie::Kadr { piksele, szer, wys, dlugosc: crate::powiadomienie::czas(sekundy) };
-        crate::powiadomienie::pokaz(miejsce, &tytul, &opis, false, false, None, Some(kadr));
+        crate::powiadomienie::pokaz(miejsce, &tytul, &opis, false, false, Some(klik), Some(kadr));
     });
+}
+
+/// Klip z klikniętego dymka „Klip zapisany” — okno zabiera go komendą `klip_do_otwarcia`
+/// (przy starcie, gdy okno dopiero powstaje, albo po zdarzeniu „otworz-klip”).
+static KLIP_Z_DYMKA: std::sync::Mutex<Option<std::path::PathBuf>> = std::sync::Mutex::new(None);
+
+fn otworz_klip_z_dymka(app: &AppHandle, plik: std::path::PathBuf, film: bool) {
+    if let Ok(mut k) = KLIP_Z_DYMKA.lock() {
+        *k = Some(plik);
+    }
+    pokaz_okno(app, if film { "filmy" } else { "klipy" });
+    let _ = app.emit("otworz-klip", ());
+}
+
+#[tauri::command]
+fn klip_do_otwarcia() -> Option<std::path::PathBuf> {
+    KLIP_Z_DYMKA.lock().ok()?.take()
 }
 
 /// Prawy górny róg nagrywanego monitora (albo głównego, gdy tamtego nie ma) — tam stają dymki.
@@ -909,6 +931,7 @@ pub fn uruchom() {
         })
         .invoke_handler(tauri::generate_handler![
             stan,
+            klip_do_otwarcia,
             ustawienia,
             mikrofony,
             glos_probka,
