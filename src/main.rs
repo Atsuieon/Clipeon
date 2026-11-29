@@ -17,6 +17,7 @@ mod film;
 mod glos;
 mod gra;
 mod ikona;
+mod ikony_gier;
 mod jezyk;
 mod karty;
 mod klipy;

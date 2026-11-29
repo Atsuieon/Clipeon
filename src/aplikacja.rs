@@ -642,7 +642,9 @@ async fn miniatura(app: AppHandle, sciezka: PathBuf) -> Result<MiniaturaOkna, St
 async fn ikona_programu(nazwa: String) -> Option<String> {
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine as _;
-        let bajty = std::fs::read(klipy::ikona_programu(&nazwa)?).ok()?;
+        // Gra bez zapisanej ikony (stary klip): szukamy jej w działających programach i skrótach
+        let plik = klipy::ikona_programu(&nazwa).or_else(|| klipy::poszukaj_ikony(&nazwa))?;
+        let bajty = std::fs::read(plik).ok()?;
         Some(format!("data:image/png;base64,{}", base64::engine::general_purpose::STANDARD.encode(bajty)))
     })
     .await

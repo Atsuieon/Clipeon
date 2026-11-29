@@ -240,6 +240,23 @@ fn procesy() -> Option<Vec<(u32, u32, String)>> {
     }
 }
 
+/// Działające programy: (ścieżka .exe, opis z pliku). Do szukania ikony gry po nazwie z metadanych klipu.
+pub fn dzialajace_programy() -> Vec<(String, Option<String>)> {
+    let mut wynik: Vec<(String, Option<String>)> = Vec::new();
+    for (pid, _, nazwa) in procesy().unwrap_or_default() {
+        if pid == 0 || !nazwa.to_ascii_lowercase().ends_with(".exe") {
+            continue;
+        }
+        let Some(sciezka) = sciezka_procesu(pid) else { continue };
+        if wynik.iter().any(|(s, _)| s.eq_ignore_ascii_case(&sciezka)) {
+            continue;
+        }
+        let opis = opis_z_zasobow(&sciezka).filter(|o| !o.is_empty());
+        wynik.push((sciezka, opis));
+    }
+    wynik
+}
+
 /// Czy wybrany program jest uruchomiony. Sprawdzamy listę procesów, nie okien: gra (np. emulator)
 /// przy przełączaniu pełnego ekranu albo po zminimalizowaniu na chwilę chowa okno, a to nie znaczy,
 /// że się zamknęła.
@@ -299,9 +316,14 @@ fn program_z_okna(okno: HWND) -> Option<Gra> {
 
 /// Pełna ścieżka pliku .exe programu, do którego należy okno.
 fn sciezka_programu(okno: HWND) -> Option<String> {
+    let mut pid = 0u32;
+    unsafe { GetWindowThreadProcessId(okno, Some(&mut pid)) };
+    sciezka_procesu(pid)
+}
+
+/// Pełna ścieżka pliku .exe procesu o tym numerze.
+fn sciezka_procesu(pid: u32) -> Option<String> {
     unsafe {
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(okno, Some(&mut pid));
         if pid == 0 {
             return None;
         }
@@ -376,11 +398,16 @@ fn opis_z_zasobow(sciezka: &str) -> Option<String> {
 /// Ikona programu z pliku .exe jako PNG `rozmiar`×`rozmiar` (do biblioteki klipów). None, gdy plik
 /// nie ma ikony albo Windows jej nie dał.
 pub fn ikona_png(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
-    ikona_rgba(sciezka, rozmiar).map(|rgba| crate::png::zakoduj(&rgba, rozmiar, rozmiar))
+    ikona_png_z(sciezka, 0, rozmiar)
 }
 
-/// Piksele ikony programu (RGBA, wiersze od góry).
-fn ikona_rgba(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
+/// Ikona numer `indeks` z pliku (.exe, .dll albo .ico — np. ikona ze skrótu) jako PNG.
+pub fn ikona_png_z(sciezka: &str, indeks: i32, rozmiar: u32) -> Option<Vec<u8>> {
+    ikona_rgba(sciezka, indeks, rozmiar).map(|rgba| crate::png::zakoduj(&rgba, rozmiar, rozmiar))
+}
+
+/// Piksele ikony z pliku (RGBA, wiersze od góry).
+fn ikona_rgba(sciezka: &str, indeks: i32, rozmiar: u32) -> Option<Vec<u8>> {
     use windows::Win32::Graphics::Gdi::{
         BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, DeleteObject, GetDC, GetDIBits, HBITMAP, HDC, ReleaseDC,
     };
@@ -413,7 +440,7 @@ fn ikona_rgba(sciezka: &str, rozmiar: u32) -> Option<Vec<u8>> {
     unsafe {
         let plik = szeroki(sciezka);
         let mut ikona = HICON::default();
-        SHDefExtractIconW(PCWSTR(plik.as_ptr()), 0, 0, Some(&mut ikona), None, rozmiar).ok().ok()?;
+        SHDefExtractIconW(PCWSTR(plik.as_ptr()), indeks, 0, Some(&mut ikona), None, rozmiar).ok().ok()?;
         if ikona.is_invalid() {
             return None;
         }
@@ -471,7 +498,7 @@ mod testy {
     fn ikona_z_pliku_exe_ma_przezroczyste_tlo_i_widoczny_rysunek() {
         let windows = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
         let sciezka = format!(r"{windows}\explorer.exe");
-        let rgba = ikona_rgba(&sciezka, 48).expect("brak ikony Eksploratora");
+        let rgba = ikona_rgba(&sciezka, 0, 48).expect("brak ikony Eksploratora");
         assert_eq!(rgba.len(), 48 * 48 * 4);
         let alfa: Vec<u8> = rgba.chunks(4).map(|p| p[3]).collect();
         assert!(alfa.contains(&255), "ikona jest cała przezroczysta");
