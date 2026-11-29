@@ -1,5 +1,9 @@
 # Zmiany
 
+## 1.5.7
+
+- **Ikony gier także przy starszych klipach.** Clipeon 1.5.6 zapisywał ikonę gry dopiero przy nagrywaniu, więc klipy nagrane wcześniej miały przy nazwie gry tylko literę. Teraz biblioteka sama szuka brakującej ikony: w działających programach oraz w skrótach w menu Start i na pulpicie (także w skrótach gier ze Steama). Znaleziona ikona zostaje zapisana, więc szukanie odbywa się tylko raz. Litera zostaje tylko wtedy, gdy na komputerze nie ma ani gry, ani jej skrótu.
+
 ## 1.5.6
 
 - **Nowe kafelki klipów w bibliotece.** Kadr z klipu wypełnia cały kafelek, a na jego dole jest nazwa gry z jej ikoną (wziętą z pliku .exe gry), pod nią data i rozmiar. Długość klipu jest w prawym górnym rogu.

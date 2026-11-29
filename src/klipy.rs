@@ -101,6 +101,27 @@ pub fn zapamietaj_ikone(program: &crate::gra::Gra) {
     }
 }
 
+/// Szuka ikony programu po samej nazwie (klip z czasów, gdy Clipeon nie zapisywał ikon) i zapisuje ją
+/// jak `zapamietaj_ikone`. Każdą nazwę szukamy najwyżej raz na uruchomienie programu.
+pub fn poszukaj_ikony(nazwa: &str) -> Option<PathBuf> {
+    use crate::Zablokuj;
+    static SZUKANE: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+    let plik = plik_ikony(nazwa)?;
+    {
+        let mut szukane = SZUKANE.zablokuj();
+        if szukane.iter().any(|n| n == nazwa) {
+            return None;
+        }
+        szukane.push(nazwa.to_string());
+    }
+    let zrodlo = crate::ikony_gier::znajdz(nazwa)?;
+    let png = crate::gra::ikona_png_z(&zrodlo.plik, zrodlo.indeks, 48)?;
+    std::fs::create_dir_all(plik.parent()?).ok()?;
+    std::fs::write(&plik, png).ok()?;
+    crate::dziennik::info(&format!("Ikona „{nazwa}” znaleziona: {}", zrodlo.plik));
+    Some(plik)
+}
+
 /// Plik ikony programu: miniatury\ikony\<nazwa>.png (znaki niedozwolone w nazwie pliku zamienione na _).
 fn plik_ikony(nazwa: &str) -> Option<PathBuf> {
     let nazwa = nazwa.trim();
