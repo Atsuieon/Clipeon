@@ -402,19 +402,59 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
       g.fill();
       return c.toDataURL("image/jpeg");
     };
-    const ikona = (() => {
+    // Zastępcze ikony (rysunki testowe, nie prawdziwe ikony gier)
+    const ikona = (rysuj) => {
       const c = Object.assign(document.createElement("canvas"), { width: 48, height: 48 });
-      const g = c.getContext("2d");
+      rysuj(c.getContext("2d"));
+      return c.toDataURL("image/png");
+    };
+    const ikonaV = ikona((g) => {
       g.fillStyle = "#ff4655";
       g.beginPath();
-      g.roundRect(4, 4, 40, 40, 9);
+      g.moveTo(4, 8);
+      g.lineTo(22, 40);
+      g.lineTo(30, 40);
+      g.lineTo(12, 8);
       g.fill();
+      g.beginPath();
+      g.moveTo(44, 8);
+      g.lineTo(32, 30);
+      g.lineTo(40, 30);
+      g.lineTo(44, 22);
+      g.fill();
+    });
+    const ikonaCS = ikona((g) => {
+      g.fillStyle = "#1b2838";
+      g.beginPath();
+      g.arc(24, 24, 22, 0, Math.PI * 2);
+      g.fill();
+      g.strokeStyle = "#f5a623";
+      g.lineWidth = 4;
+      g.beginPath();
+      g.arc(24, 24, 12, 0, Math.PI * 2);
+      g.moveTo(24, 4);
+      g.lineTo(24, 44);
+      g.moveTo(4, 24);
+      g.lineTo(44, 24);
+      g.stroke();
+    });
+    const ikonaPrzegladarki = ikona((g) => {
+      ["#ea4335", "#fbbc05", "#34a853"].forEach((kolor, i) => {
+        g.fillStyle = kolor;
+        g.beginPath();
+        g.moveTo(24, 24);
+        g.arc(24, 24, 22, (i * 2 * Math.PI) / 3 - Math.PI / 2, ((i + 1) * 2 * Math.PI) / 3 - Math.PI / 2);
+        g.fill();
+      });
       g.fillStyle = "#fff";
-      g.font = "bold 26px sans-serif";
-      g.textAlign = "center";
-      g.fillText("V", 24, 33);
-      return c.toDataURL("image/png");
-    })();
+      g.beginPath();
+      g.arc(24, 24, 10, 0, Math.PI * 2);
+      g.fill();
+      g.fillStyle = "#4285f4";
+      g.beginPath();
+      g.arc(24, 24, 7.5, 0, Math.PI * 2);
+      g.fill();
+    });
     const k = (nazwa, min, gra, pulpit = false) => ({
       sciezka: `C:\\Klipy\\${nazwa}.mp4`, nazwa: `${nazwa}.mp4`, rozmiar: 48e6, czas_ms: teraz - min * 60000, pulpit, film: false, gra,
     });
@@ -429,7 +469,7 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
     window.__miniatury = Object.fromEntries(
       window.__klipy.map((x, i) => [x.sciezka, { obraz: kadr([340, 15, 175, 290, 210][i]), dlugosc: [30, 30, 30, 72, 30][i], gra: i === 1 ? "Counter-Strike 2" : x.gra }]),
     );
-    window.__ikony = { Valorant: ikona };
+    window.__ikony = { Valorant: ikonaV, "Counter-Strike 2": ikonaCS, "Google Chrome": ikonaPrzegladarki };
   });
   await strona.click('[data-zakladka="filmy"]');
   await strona.click('[data-zakladka="klipy"]');
@@ -446,7 +486,7 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   const filtry = () => strona.evaluate(() => [...document.querySelectorAll("#filtry .filtr")].map((b) => b.textContent));
   let lista = await kafelki();
   sprawdz(JSON.stringify(lista.map((x) => x.nazwa).slice(0, 4)) === JSON.stringify(["Valorant", "Counter-Strike 2", "Pulpit · Google Chrome", "Valorant"]), `napisy na kafelkach: ${JSON.stringify(lista.map((x) => x.nazwa))}`);
-  sprawdz(lista[0].ikona === "obrazek" && lista[1].ikona === "C" && lista[4].ikona === "", `ikony gier na kafelkach: ${JSON.stringify(lista.map((x) => x.ikona))}`);
+  sprawdz(lista.slice(0, 4).every((x) => x.ikona === "obrazek") && lista[4].ikona === "", `ikony gier na kafelkach: ${JSON.stringify(lista.map((x) => x.ikona))}`);
   sprawdz(/· 48 MB$/.test(lista[0].opis) && !lista[4].opis.includes("·"), `data i rozmiar pod nazwą gry: ${JSON.stringify(lista.map((x) => x.opis))}`);
   sprawdz(JSON.stringify(await filtry()) === JSON.stringify(["Wszystkie5", "Valorant2", "Counter-Strike 21", "Pulpit1", "Inne1"]), `filtry gier: ${JSON.stringify(await filtry())}`);
   // Długość i znaczek zmian w prawym górnym rogu, napis na dole kadru
@@ -457,6 +497,14 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   });
   sprawdz(uklad.dlugosc.top - uklad.karta.top < 20 && uklad.karta.right - uklad.dlugosc.right < 20, "długość klipu nie jest w prawym górnym rogu");
   sprawdz(Math.abs(uklad.opis.bottom - uklad.karta.bottom) < 2 && Math.abs(uklad.obraz.bottom - uklad.karta.bottom) < 2, "napis albo kadr nie sięga dołu kafelka");
+  // Gra bez ikony: pierwsza litera na kolorze z nazwy
+  const litera = await strona.evaluate(async () => {
+    const znak = document.createElement("span");
+    ikonaGry("Nieznana gra", znak);
+    await new Promise((r) => setTimeout(r, 50));
+    return { litera: znak.dataset.litera, obrazek: !!znak.querySelector("img"), odcien: znak.style.getPropertyValue("--odcien") };
+  });
+  sprawdz(litera.litera === "N" && !litera.obrazek && litera.odcien !== "", `gra bez ikony nie dostaje litery: ${JSON.stringify(litera)}`);
   await zrzut("0d-kafelki");
   await strona.click('#filtry .filtr[data-grupa="Valorant"]');
   lista = await kafelki();
