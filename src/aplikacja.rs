@@ -1,7 +1,6 @@
 // Warstwa Tauri: ikona w zasobniku z menu, okno (Klipy / Ustawienia) tworzone na żądanie
 // i niszczone po zamknięciu (w tle zostaje tylko rdzeń nagrywania), komendy dla UI, powiadomienia.
 use crate::jezyk::{t, wybierz};
-use crate::Zablokuj;
 use crate::config::Config;
 use crate::ikona;
 use crate::klipy;
@@ -443,7 +442,7 @@ struct Ustawienia {
 }
 
 /// Sprawdza aktualizacje i pokazuje wynik w oknie i menu zasobnika. `w_tle` = sprawdzenie
-/// automatyczne: wtedy o nowej wersji mówi też dymek (raz na wersję).
+/// automatyczne: wtedy o nowej wersji przypomina też dymek z „Aktualizuj” i „×” (raz dziennie).
 async fn sprawdz_aktualizacje_teraz(app: &AppHandle, w_tle: bool) -> Result<Option<crate::aktualizacje::Wydanie>, String> {
     let h = app.clone();
     let wynik = crate::aktualizacje::sprawdz(app, move || przed_instalacja(&h)).await;
@@ -454,19 +453,9 @@ async fn sprawdz_aktualizacje_teraz(app: &AppHandle, w_tle: bool) -> Result<Opti
                 let _ = m.aktualizacja.set_text(tekst_aktualizacji(&w.wersja));
             }
             let _ = app.emit("aktualizacja", w);
-            static OGLOSZONA: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
-            let mut ogloszona = OGLOSZONA.zablokuj();
-            if w_tle && *ogloszona != w.wersja {
-                *ogloszona = w.wersja.clone();
-                let a = app.clone();
-                pokaz_dymek_z_klikiem(
-                    app,
-                    &wybierz(format!("Nowa wersja Clipeona: {}", w.wersja), format!("New Clipeon version: {}", w.wersja)),
-                    "Kliknij, żeby otworzyć Clipeona i zaktualizować",
-                    false,
-                    false,
-                    Some(Box::new(move || pokaz_okno(&a, "klipy"))),
-                );
+            // Raz dziennie dymek z przyciskiem: „Aktualizuj” instaluje od razu, „×” odkłada do jutra
+            if w_tle && !app.state::<crate::aktualizacje::Stan>().trwa() && crate::aktualizacje::przypomniec_dzisiaj() {
+                przypomnij_o_aktualizacji(app, &w.wersja);
             }
         }
         Ok(None) => {
@@ -478,6 +467,26 @@ async fn sprawdz_aktualizacje_teraz(app: &AppHandle, w_tle: bool) -> Result<Opti
         Err(e) => crate::dziennik::blad(e),
     }
     wynik
+}
+
+/// Dymek „Nowa wersja Clipeona” z przyciskiem „Aktualizuj” i „×” (wisi 30 s albo do kliknięcia).
+fn przypomnij_o_aktualizacji(app: &AppHandle, wersja: &str) {
+    crate::powiadomienie::zamow();
+    let Some(miejsce) = miejsce_dymka(app) else { return };
+    let tytul = wybierz(format!("Nowa wersja Clipeona: {wersja}"), format!("New Clipeon version: {wersja}"));
+    let (opis, przycisk) = (t("Aktualizacja zajmie kilka sekund"), t("Aktualizuj"));
+    let a = app.clone();
+    let klik: Box<dyn FnOnce(crate::powiadomienie::Wybor) + Send> = Box::new(move |wybor| match wybor {
+        crate::powiadomienie::Wybor::Przycisk => {
+            crate::dziennik::info("Aktualizacja z dymka przypomnienia");
+            tauri::async_runtime::spawn(async move {
+                let _ = zainstaluj_aktualizacje_teraz(&a).await;
+            });
+        }
+        crate::powiadomienie::Wybor::Zamknij => crate::dziennik::info("Przypomnienie o aktualizacji odłożone do jutra"),
+        crate::powiadomienie::Wybor::Karta => pokaz_okno(&a, "klipy"),
+    });
+    std::thread::spawn(move || crate::powiadomienie::pokaz_z_przyciskiem(miejsce, &tytul, &opis, &przycisk, 30.0, klik));
 }
 
 /// Pobiera i instaluje znalezioną wersję; menu zasobnika pokazuje, co się dzieje.
@@ -1050,7 +1059,8 @@ pub fn uruchom() {
             // Pełna lista enkoderów do ustawień — w tle, po starcie nagrywania
             std::thread::spawn(crate::enkodery::dostepne);
 
-            // Aktualizacje: chwilę po starcie, potem raz na dobę (jeśli włączone w ustawieniach)
+            // Aktualizacje: chwilę po starcie, potem co 6 godzin (jeśli włączone w ustawieniach);
+            // przypomnienie dymkiem najwyżej raz dziennie (aktualizacje::przypomniec_dzisiaj)
             let h = app.handle().clone();
             std::thread::spawn(move || {
                 std::thread::sleep(std::time::Duration::from_secs(10));
@@ -1058,7 +1068,7 @@ pub fn uruchom() {
                     if h.state::<Rdzen>().config().sprawdzaj_aktualizacje {
                         let _ = tauri::async_runtime::block_on(sprawdz_aktualizacje_teraz(&h, true));
                     }
-                    std::thread::sleep(std::time::Duration::from_secs(24 * 3600));
+                    std::thread::sleep(std::time::Duration::from_secs(6 * 3600));
                 }
             });
             if crate::config::PRZENIESIONO.load(std::sync::atomic::Ordering::SeqCst) {

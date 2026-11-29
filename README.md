@@ -33,8 +33,8 @@
 - **Smaller films** — after recording, Clipeon can re-encode the film in the background as HEVC (about half the size) or AV1 (about a third). The graphics card does the work.
 - **Lightweight** — the graphics card (AMD, NVIDIA, Intel) captures and encodes the picture; nothing touches the disk until you save.
 - **Desktop mode** — the "Game | Desktop" switch in the top bar: the desktop has its own screen and lighter settings (30 FPS, 12 Mb/s by default), and you pick the screen with one click.
-- **Game, Discord and mic separately** — the editor has three tracks with a waveform: "Game", "Discord and the rest" and "Microphone". Turn each one down or mute it and hear the result right away.
-- **Editor** — trimming, cropping, shrinking to 10 / 20 / 50 / 100 MB and saving as a looping GIF / WebP, e.g. for Discord. `←` / `→` skip 5 s, `,` / `.` step one frame.
+- **Game, Discord and mic separately** — the editor has three tracks with a waveform: "Game", "Discord and the rest" and "Microphone". Turn each one down or mute it — or drag sideways over a waveform to make just one part quieter — and hear the result right away.
+- **Editor** — trimming, cropping, blurring part of the picture (for the seconds you choose), shrinking to 10 / 20 / 50 / 100 MB and saving as a looping GIF / WebP, e.g. for Discord. `←` / `→` skip 5 s, `,` / `.` step one frame.
 - **Record only the game** — after Alt+Tab the picture stays on the last frame of the game, so Discord or your browser never end up in a clip.
 - **Drag or copy** — drag a finished clip straight into Discord, a browser or a folder, or click "Copy" and paste with Ctrl+V.
 - **Library** — clips grouped by day, select many at once, delete to the Recycle Bin.

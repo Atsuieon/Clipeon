@@ -35,6 +35,35 @@ pub struct Zlecenie {
     /// a nie do folderu klipów, i nigdy nie zastępuje oryginału
     #[serde(default)]
     pub do_przeciagniecia: bool,
+    /// Ściszone fragmenty ścieżek (czasy w sekundach klipu, nie wycinka)
+    #[serde(default)]
+    pub wyciszenia: Vec<Wyciszenie>,
+    /// Prostokąty z rozmyciem (w pikselach klipu, przed kadrowaniem)
+    #[serde(default)]
+    pub rozmycia: Vec<Rozmycie>,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Wyciszenie {
+    /// Numer ścieżki jak w `glosnosci` (gra, [Discord i reszta,] mikrofon); None = wszystkie
+    #[serde(default)]
+    pub sciezka: Option<usize>,
+    pub od: f64,
+    pub koniec: f64,
+    /// Głośność w tym fragmencie (0 = cisza, 1 = bez zmian)
+    #[serde(default)]
+    pub glosnosc: f64,
+}
+
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
+pub struct Rozmycie {
+    pub x: u32,
+    pub y: u32,
+    pub szer: u32,
+    pub wys: u32,
+    /// Od kiedy do kiedy (sekundy klipu); cały klip = 0 i długość klipu
+    pub od: f64,
+    pub koniec: f64,
 }
 
 #[derive(Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -76,6 +105,56 @@ fn filtr_kadru(k: &Kadr, w: u32, h: u32) -> String {
         y = y.min(h - wys);
     }
     format!("crop={}:{}:{}:{}", szer & !1, wys & !1, x & !1, y & !1)
+}
+
+/// Siła rozmycia (odchylenie gaussa w pikselach) dla obrazu o wysokości `h`: 1080p → 27 px.
+/// Tę samą liczbę (przeskalowaną do podglądu) używa okno, więc podgląd wygląda jak plik.
+pub fn sila_rozmycia(h: u32) -> f64 {
+    (h.max(360) as f64 / 40.0).round()
+}
+
+/// Filtry rozmycia prostokątów: każdy prostokąt jest wycinany, rozmywany (gauss) i kładziony z powrotem
+/// w to samo miejsce, w wybranych sekundach — rozmycie jest tylko w zaznaczonej ramce, nic nie wychodzi
+/// poza nią. Zwraca łańcuch do -vf (wejście i wyjście bez etykiet). `start` i `dlugosc` to wycinek klipu (czas filtrów liczy się od jego początku).
+fn filtr_rozmyc(lista: &[Rozmycie], start: f64, dlugosc: f64, w: u32, h: u32) -> Option<String> {
+    let sigma = sila_rozmycia(h);
+    let mut czesci = Vec::new();
+    for (i, r) in lista.iter().enumerate() {
+        let (a, b) = (r.od - start, r.koniec - start);
+        if b <= 0.0 || a >= dlugosc || r.szer < 4 || r.wys < 4 || w < 16 || h < 16 {
+            continue;
+        }
+        // Prostokąt w granicach obrazu, parzyste wartości (yuv420p). Rozmycie jest tylko w nim:
+        // wycinamy dokładnie ten prostokąt, rozmywamy i kładziemy z powrotem w to samo miejsce
+        let szer = r.szer.min(w) & !1;
+        let wys = r.wys.min(h) & !1;
+        let x = r.x.min(w - szer) & !1;
+        let y = r.y.min(h - wys) & !1;
+        let kiedy = if a <= 0.01 && b >= dlugosc - 0.01 {
+            String::new()
+        } else {
+            format!(":enable='between(t,{:.3},{:.3})'", a.max(0.0), b)
+        };
+        let poprzedni = if czesci.is_empty() { "" } else { "," };
+        czesci.push(format!(
+            "{poprzedni}split[zo{i}][zw{i}];[zw{i}]crop={szer}:{wys}:{x}:{y},gblur=sigma={sigma}[zr{i}];[zo{i}][zr{i}]overlay={x}:{y}{kiedy}"
+        ));
+    }
+    (!czesci.is_empty()).then(|| czesci.concat())
+}
+
+/// Filtr ściszający fragmenty jednej ścieżki: głośność mnożona przez 1 − (1 − g)·f, gdzie f rośnie
+/// od 0 do 1 w ciągu 20 ms na brzegach fragmentu — bez trzasków przy wejściu i wyjściu.
+fn filtr_wyciszen(lista: &[&Wyciszenie], start: f64) -> Option<String> {
+    let czynniki: Vec<String> = lista
+        .iter()
+        .filter(|w| w.koniec > w.od && w.glosnosc < 0.999)
+        .map(|w| {
+            let (a, b) = (w.od - start, w.koniec - start);
+            format!("(1-{:.3}*clip(min(t-{a:.3},{b:.3}-t)/0.020,0,1))", 1.0 - w.glosnosc.clamp(0.0, 1.0))
+        })
+        .collect();
+    (!czynniki.is_empty()).then(|| format!("aeval='val(ch)*{}':c=same", czynniki.join("*")))
 }
 
 /// Parametry kodowania wyliczone z docelowego rozmiaru.
@@ -123,10 +202,13 @@ fn nazwa_wyniku(zrodlo: &Path, z: &Zlecenie, folder_przeciagania: &Path) -> Path
     if z.kadr.is_some() {
         baza.push_str("_kadr");
     }
+    if !z.rozmycia.is_empty() {
+        baza.push_str("_blur");
+    }
     if let Some(mb) = z.rozmiar_mb {
         baza.push_str(&format!("_{mb}MB"));
     }
-    if !z.przyciete && z.rozmiar_mb.is_none() && z.kadr.is_none() && !z.animacja() {
+    if !z.przyciete && z.rozmiar_mb.is_none() && z.kadr.is_none() && z.rozmycia.is_empty() && !z.animacja() {
         baza.push_str("_audio");
     }
     let rozszerzenie = if z.animacja() { z.format.as_str() } else { "mp4" };
@@ -195,15 +277,15 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dy
     // koniec = 0 oznacza „do końca klipu”; zakres przycinamy do prawdziwej długości pliku
     let info = crate::klipy::info(zrodlo)?;
     let pelna = info.dlugosc;
-    let audio = |kopiuj: bool, tylko_pierwsza: bool, kbps: u32| argumenty_audio(z, info.sciezki_audio, kopiuj, tylko_pierwsza, kbps);
     let start = z.start.clamp(0.0, pelna);
+    let audio = |kopiuj: bool, tylko_pierwsza: bool, kbps: u32| argumenty_audio(z, info.sciezki_audio, kopiuj, tylko_pierwsza, kbps, start);
     let koniec = if z.koniec <= 0.0 { pelna } else { z.koniec.min(pelna) };
     let dlugosc = koniec - start;
     // NaN (zepsuta długość pliku) też odpada
     if dlugosc.is_nan() || dlugosc < 0.5 {
         return Err("Zaznaczony fragment jest za krótki (minimum 0,5 s)".into());
     }
-    if !z.przyciete && z.rozmiar_mb.is_none() && z.glosnosci.is_empty() && z.kadr.is_none() && !z.animacja() {
+    if !z.przyciete && z.rozmiar_mb.is_none() && z.glosnosci.is_empty() && z.kadr.is_none() && !z.animacja() && z.wyciszenia.is_empty() && z.rozmycia.is_empty() {
         return Err("Nic do zrobienia — przytnij klip, wybierz rozmiar albo zmień głośność".into());
     }
     if !matches!(z.format.as_str(), "" | "mp4" | "gif" | "webp") {
@@ -215,7 +297,13 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dy
     if z.format == "webp" && !crate::ffmpeg::ma_enkoder("libwebp_anim") {
         return Err("Ten ffmpeg nie umie zapisać WebP — wybierz GIF".into());
     }
-    let kadr = z.kadr.map(|k| filtr_kadru(&k, info.szerokosc, info.wysokosc));
+    // Rozmycie idzie przed kadrem (prostokąty są w pikselach całego obrazu)
+    let rozmycie = filtr_rozmyc(&z.rozmycia, start, dlugosc, info.szerokosc, info.wysokosc);
+    let kadr_sam = z.kadr.map(|k| filtr_kadru(&k, info.szerokosc, info.wysokosc));
+    let kadr = match (rozmycie, kadr_sam) {
+        (Some(r), Some(k)) => Some(format!("{r},{k}")),
+        (r, k) => r.or(k),
+    };
     // Do końca eksportu porządki i usuwanie nie ruszą źródła
     let _uzywany = crate::klipy::uzywaj(zrodlo);
     let przeciaganie = crate::klipy::folder_przeciagania();
@@ -246,7 +334,7 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dy
             return animacja(zrodlo, z, start, dlugosc, kadr.as_deref(), &tymczasowy, postep);
         }
         match z.rozmiar_mb {
-            // Kadrowanie zawsze wymaga kodowania obrazu
+            // Kadrowanie i rozmycie zawsze wymagają kodowania obrazu
             None if !z.dokladnie && kadr.is_none() => {
                 // Szybkie cięcie bez kodowania: zaczyna się od najbliższej wcześniejszej klatki kluczowej
                 let mut a = Vec::new();
@@ -396,24 +484,31 @@ fn argumenty_animacji(
 }
 
 /// Argumenty dźwięku. Klip z osobnymi ścieżkami ma: 0 = miks, potem każda ścieżka osobno (gra, mikrofon;
-/// od 1.4.5 też „Discord i reszta”). Zmiana głośności składa nowy miks z osobnych ścieżek (jedna w wyniku).
-fn argumenty_audio(z: &Zlecenie, sciezki: u32, kopiuj: bool, tylko_pierwsza: bool, kbps: u32) -> Vec<String> {
+/// od 1.4.5 też „Discord i reszta”). Zmiana głośności albo ściszone fragmenty składają nowy miks z osobnych
+/// ścieżek (jedna w wyniku). `start` = początek wycinka (czasy ściszeń są w sekundach klipu).
+fn argumenty_audio(z: &Zlecenie, sciezki: u32, kopiuj: bool, tylko_pierwsza: bool, kbps: u32, start: f64) -> Vec<String> {
     let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
     if sciezki == 0 {
         return Vec::new();
     }
     let kodowanie = s(&["-c:a", "aac", "-b:a", &format!("{kbps}k")]);
-    if !z.glosnosci.is_empty() {
+    if !z.glosnosci.is_empty() || !z.wyciszenia.is_empty() {
         let g = |i: usize| z.glosnosci.get(i).copied().unwrap_or(1.0).clamp(0.0, 4.0);
+        // Ściszenia jednej ścieżki (None = na wszystkich), jako dopisek do jej filtra
+        let cisze = |i: Option<usize>| {
+            let lista: Vec<&Wyciszenie> = z.wyciszenia.iter().filter(|w| i.is_none() || w.sciezka.is_none() || w.sciezka == i).collect();
+            filtr_wyciszen(&lista, start).map(|f| format!(",{f}")).unwrap_or_default()
+        };
         // Osobne ścieżki to wszystkie poza miksem (pierwszą)
         let osobne = if sciezki >= 3 { (sciezki - 1) as usize } else { 0 };
-        let filtr = if osobne >= 2 && z.glosnosci.len() >= 2 {
-            let mut f: String = (0..osobne).map(|i| format!("[0:a:{}]volume={:.2}[s{i}];", i + 1, g(i))).collect();
+        let filtr = if osobne >= 2 && z.glosnosci.len() != 1 {
+            let mut f: String = (0..osobne).map(|i| format!("[0:a:{}]volume={:.2}{}[s{i}];", i + 1, g(i), cisze(Some(i)))).collect();
             f.extend((0..osobne).map(|i| format!("[s{i}]")));
             f.push_str(&format!("amix=inputs={osobne}:duration=longest:normalize=0[a]"));
             f
         } else {
-            format!("[0:a:0]volume={:.2}[a]", g(0))
+            // Jedna ścieżka w oknie: wszystkie ściszenia dotyczą jej
+            format!("[0:a:0]volume={:.2}{}[a]", g(0), cisze(None))
         };
         let mut a = s(&["-filter_complex", &filtr, "-map", "[a]"]);
         a.extend(kodowanie);
@@ -430,18 +525,58 @@ fn argumenty_audio(z: &Zlecenie, sciezki: u32, kopiuj: bool, tylko_pierwsza: boo
 
 #[cfg(test)]
 mod testy {
-    use super::{Zlecenie, argumenty_audio};
+    use super::{Rozmycie, Zlecenie, argumenty_audio, filtr_rozmyc};
 
     fn zlecenie(glosnosci: &[f64]) -> Zlecenie {
+        zlecenie_z(glosnosci, serde_json::json!([]))
+    }
+
+    fn zlecenie_z(glosnosci: &[f64], wyciszenia: serde_json::Value) -> Zlecenie {
         serde_json::from_value(serde_json::json!({
             "start": 0.0, "koniec": 10.0, "przyciete": false, "dokladnie": false, "rozmiar_mb": null,
-            "zastap": false, "glosnosci": glosnosci,
+            "zastap": false, "glosnosci": glosnosci, "wyciszenia": wyciszenia,
         }))
         .unwrap()
     }
 
     fn audio(glosnosci: &[f64], sciezki: u32) -> String {
-        argumenty_audio(&zlecenie(glosnosci), sciezki, true, false, 160).join(" ")
+        argumenty_audio(&zlecenie(glosnosci), sciezki, true, false, 160, 0.0).join(" ")
+    }
+
+    #[test]
+    fn sciszony_fragment_tylko_na_jednej_sciezce() {
+        // Mikrofon (trzecia osobna ścieżka) od 5 do 10 s do 30%, wycinek zaczyna się w 2. sekundzie
+        let z = zlecenie_z(&[], serde_json::json!([{ "sciezka": 2, "od": 5.0, "koniec": 10.0, "glosnosc": 0.3 }]));
+        let a = argumenty_audio(&z, 4, true, false, 160, 2.0).join(" ");
+        assert!(a.contains("[0:a:1]volume=1.00[s0];[0:a:2]volume=1.00[s1];"), "{a}");
+        assert!(a.contains("[0:a:3]volume=1.00,aeval='val(ch)*(1-0.700*clip(min(t-3.000,8.000-t)/0.020,0,1))':c=same[s2];"), "{a}");
+        assert!(a.ends_with("-map [a] -c:a aac -b:a 160k"), "{a}");
+        // Na wszystkich ścieżkach (sciezka: null) i przy jednej ścieżce w klipie
+        let z = zlecenie_z(&[], serde_json::json!([{ "sciezka": null, "od": 1.0, "koniec": 2.0 }]));
+        let a = argumenty_audio(&z, 3, true, false, 160, 0.0).join(" ");
+        assert_eq!(a.matches("aeval").count(), 2, "{a}");
+        let a = argumenty_audio(&z, 1, true, false, 160, 0.0).join(" ");
+        assert!(a.contains("[0:a:0]volume=1.00,aeval='val(ch)*(1-1.000*"), "{a}");
+        // Fragment z głośnością 100% niczego nie zmienia w filtrze
+        let z = zlecenie_z(&[], serde_json::json!([{ "sciezka": 0, "od": 1.0, "koniec": 2.0, "glosnosc": 1.0 }]));
+        assert!(!argumenty_audio(&z, 1, true, false, 160, 0.0).join(" ").contains("aeval"));
+    }
+
+    #[test]
+    fn rozmycie_w_granicach_obrazu_i_w_wybranych_sekundach() {
+        let r = |x, y, szer, wys, od, koniec| Rozmycie { x, y, szer, wys, od, koniec };
+        // Cały klip: bez „enable”; rozmyty jest dokładnie zaznaczony prostokąt, nic poza nim
+        let f = filtr_rozmyc(&[r(100, 100, 400, 100, 0.0, 20.0)], 0.0, 20.0, 1920, 1080).unwrap();
+        assert_eq!(f, "split[zo0][zw0];[zw0]crop=400:100:100:100,gblur=sigma=27[zr0];[zo0][zr0]overlay=100:100");
+        // Wybrane sekundy liczone od początku wycinka; prostokąt przycięty do obrazu
+        let f = filtr_rozmyc(&[r(0, 1000, 5000, 200, 5.0, 8.0)], 2.0, 10.0, 1920, 1080).unwrap();
+        assert!(f.contains("crop=1920:200:0:880"), "{f}");
+        assert!(f.ends_with(":enable='between(t,3.000,6.000)'"), "{f}");
+        // Dwa prostokąty jeden po drugim; rozmycie poza wycinkiem pomijane
+        let f = filtr_rozmyc(&[r(10, 10, 50, 50, 0.0, 5.0), r(500, 500, 50, 50, 0.0, 5.0), r(0, 0, 50, 50, 30.0, 40.0)], 0.0, 5.0, 1280, 720).unwrap();
+        assert!(f.contains("overlay=10:10,split[zo1][zw1]"), "{f}");
+        assert!(!f.contains("zo2"), "{f}");
+        assert_eq!(filtr_rozmyc(&[], 0.0, 5.0, 1280, 720), None);
     }
 
     #[test]
