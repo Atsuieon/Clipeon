@@ -128,6 +128,7 @@ fn argumenty_okna() -> String {
 }
 
 /// Windows 11 rysuje wokół okna obwódkę w kolorze akcentu (u użytkownika zielonym) — ustawiamy ciemną.
+#[cfg(windows)]
 fn ciemna_obwodka(okno: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::{COLORREF, HWND};
     use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
@@ -142,6 +143,10 @@ fn ciemna_obwodka(okno: &tauri::WebviewWindow) {
         );
     }
 }
+
+/// macOS nie rysuje kolorowej obwódki okna.
+#[cfg(not(windows))]
+fn ciemna_obwodka(_okno: &tauri::WebviewWindow) {}
 
 /// Ustawia widoczność ikony przy zegarze i zapamiętuje, że Clipeon już to zrobił.
 /// Windows czyta to ustawienie tylko przy dodawaniu ikony, więc po zapisie dodajemy ją ponownie.
@@ -731,6 +736,7 @@ fn przeciagnij(okno: tauri::WebviewWindow, rdzen: State<'_, Rdzen>, sciezka: Pat
         .unwrap_or_else(|| drag::Image::Raw(include_bytes!("../icons/icon.png").to_vec()));
     let (o, app) = (okno.clone(), okno.app_handle().clone());
     okno.run_on_main_thread(move || {
+        #[cfg(any(windows, target_os = "macos"))]
         let wynik = drag::start_drag(&o, drag::DragItem::Files(vec![klip]), obraz, move |wynik, _| {
             let opis = match wynik {
                 drag::DragResult::Dropped => "upuszczono",
@@ -739,6 +745,12 @@ fn przeciagnij(okno: tauri::WebviewWindow, rdzen: State<'_, Rdzen>, sciezka: Pat
             println!("Przeciąganie klipu: {opis}");
             let _ = app.emit("przeciaganie-koniec", opis);
         }, Default::default());
+        // Inne systemy (tylko sprawdzanie kompilacji): bez przeciągania
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let wynik: Result<(), String> = {
+            let _ = (&o, klip, obraz, app);
+            Err("przeciąganie działa tylko na Windows i macOS".into())
+        };
         if let Err(e) = wynik {
             crate::dziennik::blad(&format!("Nie udało się rozpocząć przeciągania: {e}"));
         }
@@ -777,6 +789,7 @@ async fn fala_dzwieku(app: AppHandle, sciezka: PathBuf, nr: u32, kubelki: usize)
 
 /// Migracja z wersji 1.0 (nazwa „Clipper”): stary wpis autostartu wskazuje na stary program —
 /// usuwamy go i, jeśli był włączony, włączamy autostart Clipeona.
+#[cfg(windows)]
 fn przenies_autostart_z_clippera(app: &AppHandle) {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     let Ok(klucz) = windows_registry::CURRENT_USER.options().read().write().open(RUN) else { return };
@@ -913,6 +926,7 @@ pub fn uruchom() {
     let po_awarii = crate::odzyskiwanie::przy_starcie();
     crate::dziennik::info(&format!("Start Clipeona {}", crate::aktualizacje::WERSJA));
     // Windows nie spowalnia Clipeona w tle (oszczędzanie energii zaniżało tempo przechwytywania)
+    #[cfg(windows)]
     crate::ffmpeg::bez_dlawienia(unsafe { windows::Win32::System::Threading::GetCurrentProcess() });
     tauri::Builder::default()
         // Druga kopia programu tylko pokazuje okno pierwszej (skrót i enkoder są jedne)
@@ -969,6 +983,9 @@ pub fn uruchom() {
             blad_okna
         ])
         .setup(move |app| {
+            // macOS: program żyje na pasku menu (jak przy zegarze na Windows), bez ikony w Docku
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             let (cfg, blad_cfg) = match Config::wczytaj() {
                 Ok(c) => (c, None),
                 Err(e) => (Config::default(), Some(e)),
@@ -1095,6 +1112,7 @@ pub fn uruchom() {
                 }
             });
             if crate::config::PRZENIESIONO.load(std::sync::atomic::Ordering::SeqCst) {
+                #[cfg(windows)]
                 przenies_autostart_z_clippera(app.handle());
             }
             // Raz (przy pierwszym starcie) wyciągamy ikonę z ukrytych przy zegarze; jeśli użytkownik

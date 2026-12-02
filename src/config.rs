@@ -92,7 +92,6 @@ pub const JEZYKI: &[&str] = &["pl", "en"];
 
 impl Default for Config {
     fn default() -> Self {
-        let profil = std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default();
         Self {
             bufor_sekundy: 30,
             fps: 60,
@@ -101,7 +100,7 @@ impl Default for Config {
             dzwiek_systemowy: true,
             dzwiek_osobno: true,
             mikrofon: true,
-            folder_klipow: profil.join("Videos").join("Clipeon"),
+            folder_klipow: crate::system::domyslny_folder_klipow(),
             skrot: "Alt+F10".into(),
             skrot_filmu: "Alt+F9".into(),
             skrot_znacznika: "Alt+F8".into(),
@@ -301,7 +300,7 @@ mod testy {
 
     #[test]
     fn skrot_filmu() {
-        let mut c = Config { folder_klipow: r"C:\Klipy".into(), ..Config::default() };
+        let mut c = Config { folder_klipow: std::env::temp_dir().join("Klipy"), ..Config::default() };
         assert!(c.sprawdz().is_ok());
         // Ten sam skrót dla klipu i filmu nie przejdzie (także zapisany inaczej)
         c.skrot_filmu = "alt + f10".into();
@@ -315,7 +314,7 @@ mod testy {
 
     #[test]
     fn skrot_znacznika() {
-        let mut c = Config { folder_klipow: r"C:\Klipy".into(), ..Config::default() };
+        let mut c = Config { folder_klipow: std::env::temp_dir().join("Klipy"), ..Config::default() };
         assert_eq!(c.skrot_znacznika, "Alt+F8");
         // Znacznik nie może zająć skrótu klipu ani filmu
         c.skrot_znacznika = "Alt+F10".into();
@@ -332,7 +331,7 @@ mod testy {
 
     #[test]
     fn jezyk_tylko_polski_albo_angielski() {
-        let mut c = Config { folder_klipow: r"C:\Klipy".into(), ..Config::default() };
+        let mut c = Config { folder_klipow: std::env::temp_dir().join("Klipy"), ..Config::default() };
         c.jezyk = "en".into();
         assert!(c.sprawdz().is_ok());
         c.jezyk = "de".into();

@@ -113,8 +113,8 @@ async fn pobierz_i_zainstaluj(app: &AppHandle) -> Result<(), String> {
 /// kalendarzowy — data ostatniego przypomnienia leży w osobnym pliku, więc ponowne uruchomienie
 /// Clipeona tego samego dnia nie pokazuje go drugi raz. Zapisuje dzisiejszą datę, gdy zwraca true.
 pub fn przypomniec_dzisiaj() -> bool {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    let dzisiaj = format!("{:04}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay);
+    let t = crate::system::teraz();
+    let dzisiaj = format!("{:04}-{:02}-{:02}", t.rok, t.miesiac, t.dzien);
     let Some(appdata) = std::env::var_os("APPDATA") else { return false };
     let plik = std::path::PathBuf::from(appdata).join("Clipeon").join("przypomnienie-aktualizacji.txt");
     let zapisane = std::fs::read_to_string(&plik).unwrap_or_default();

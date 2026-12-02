@@ -12,9 +12,16 @@ fn pokrycie(d: f32) -> f32 {
 }
 
 /// Rozmiar małej ikony systemu (16 px przy 100%, 20 przy 125%, 24 przy 150%, 32 przy 200%).
+#[cfg(windows)]
 fn rozmiar() -> usize {
     use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSMICON};
     (unsafe { GetSystemMetrics(SM_CXSMICON) } as usize).clamp(16, 64)
+}
+
+/// Ikona na pasku menu macOS: 22 punkty, rysowana w podwójnej gęstości (ekrany Retina).
+#[cfg(not(windows))]
+fn rozmiar() -> usize {
+    44
 }
 
 /// Ikona rysowana dokładnie w rozmiarze systemu (bez skalowania przez Windows — ostrzejsza).

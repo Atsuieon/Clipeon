@@ -18,8 +18,8 @@ pub fn plik() -> PathBuf {
 }
 
 fn znacznik_czasu() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    let t = crate::system::teraz();
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.rok, t.miesiac, t.dzien, t.godzina, t.minuta, t.sekunda)
 }
 
 /// Dopisuje linię do dziennika (i na konsolę w wersji debug).

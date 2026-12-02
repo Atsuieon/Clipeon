@@ -209,6 +209,7 @@ pub fn mapuj_dzwiek(cmd: &mut std::process::Command, nazwy: &[&str]) {
 }
 
 /// Wolne miejsce (bajty) na dysku z danym folderem, dostępne dla bieżącego użytkownika.
+#[cfg(windows)]
 pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     let szeroka: Vec<u16> = folder.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -225,6 +226,15 @@ pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
     Some(wolne)
 }
 
+/// Wolne miejsce (bajty) na dysku z danym folderem, dostępne dla bieżącego użytkownika.
+#[cfg(not(windows))]
+pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let sciezka = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
+    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
+    (unsafe { libc::statvfs(sciezka.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
+}
+
 /// Błąd z jasnym opisem, gdy na dysku jest mniej niż `potrzeba` bajtów (nieznane = próbujemy zapisać).
 pub fn sprawdz_miejsce(folder: &Path, potrzeba: u64) -> Result<(), String> {
     match wolne_miejsce(folder) {
@@ -239,8 +249,8 @@ pub fn sprawdz_miejsce(folder: &Path, potrzeba: u64) -> Result<(), String> {
 
 /// Lokalna data i godzina w formacie 2026-11-08_17-45-03.
 pub fn znacznik_czasu() -> String {
-    let t = unsafe { windows::Win32::System::SystemInformation::GetLocalTime() };
-    format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+    let t = crate::system::teraz();
+    format!("{:04}-{:02}-{:02}_{:02}-{:02}-{:02}", t.rok, t.miesiac, t.dzien, t.godzina, t.minuta, t.sekunda)
 }
 
 /// Nazwa podfolderu miesiąca („2026-11”) ze znacznika czasu.

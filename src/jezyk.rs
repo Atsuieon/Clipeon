@@ -28,13 +28,14 @@ pub fn en() -> bool {
     EN.load(Ordering::Relaxed)
 }
 
-/// Język na pierwsze uruchomienie: polski przy polskim Windows, inaczej angielski.
+/// Język na pierwsze uruchomienie: polski przy polskim systemie, inaczej angielski.
 pub fn systemowy() -> &'static str {
-    kod_dla_windows(unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() })
+    crate::system::jezyk()
 }
 
 /// Polski, gdy podstawowy identyfikator języka Windows to 0x15.
-fn kod_dla_windows(id: u16) -> &'static str {
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn kod_dla_windows(id: u16) -> &'static str {
     if id & 0x3ff == 0x15 { "pl" } else { "en" }
 }
 

@@ -494,10 +494,11 @@ dependencies = [
 
 [[package]]
 name = "clipeon"
-version = "1.5.9"
+version = "1.5.10"
 dependencies = [
  "base64 0.22.1",
  "drag",
+ "libc",
  "regex",
  "serde",
  "serde_json",

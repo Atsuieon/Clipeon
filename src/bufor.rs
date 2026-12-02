@@ -5,6 +5,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 
 /// Czas w jednostkach 100 ns liczony z zegara QPC (ta sama skala co znaczniki WASAPI).
+#[cfg(windows)]
 pub fn teraz_100ns() -> i64 {
     use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
     let (mut licznik, mut czestotliwosc) = (0i64, 0i64);
@@ -13,6 +14,21 @@ pub fn teraz_100ns() -> i64 {
         let _ = QueryPerformanceFrequency(&mut czestotliwosc);
     }
     (licznik as i128 * 10_000_000 / czestotliwosc as i128) as i64
+}
+
+/// Czas w jednostkach 100 ns z zegara mach_absolute_time (ten sam, którego używa ScreenCaptureKit i dźwięk
+/// w macOS), więc obraz i dźwięk dalej będą na jednej osi.
+#[cfg(target_os = "macos")]
+pub fn teraz_100ns() -> i64 {
+    (unsafe { libc::clock_gettime_nsec_np(libc::CLOCK_UPTIME_RAW) } / 100) as i64
+}
+
+/// Inne systemy (tylko do sprawdzania kompilacji): zegar monotoniczny.
+#[cfg(not(any(windows, target_os = "macos")))]
+pub fn teraz_100ns() -> i64 {
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut t) };
+    t.tv_sec * 10_000_000 + t.tv_nsec / 100
 }
 
 #[derive(Clone)]

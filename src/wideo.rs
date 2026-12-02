@@ -18,16 +18,18 @@ use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
-use windows_capture::frame::Frame;
-use windows_capture::graphics_capture_api::{GraphicsCaptureApi, InternalCaptureControl};
-use windows_capture::monitor::Monitor;
-use windows_capture::settings::{
-    ColorFormat, CursorCaptureSettings, DirtyRegionSettings, DrawBorderSettings, MinimumUpdateIntervalSettings,
-    SecondaryWindowSettings, Settings,
-};
 
 type Blad = Box<dyn std::error::Error + Send + Sync>;
+
+// Przechwytywanie ekranu i lista monitorów zależą od systemu; reszta (kodowanie, bufor, drogi) jest wspólna.
+#[cfg(windows)]
+#[path = "wideo_windows.rs"]
+mod ekran;
+#[cfg(not(windows))]
+#[path = "macos/wideo_ekran.rs"]
+mod ekran;
+pub use ekran::{etykieta_ekranu, monitor_wrocil, monitory, trwaly_id};
+use ekran::{Monitor, Sterowanie, mozliwosci_przechwytywania, uruchom_przechwyt, znajdz_monitor};
 
 /// Opóźnienie przechwytywania i kodowania w ffmpeg (w klatkach): o tyle wcześniej niż przyjście
 /// pierwszego pakietu zaczyna się obraz (ważne dla zgodności obrazu z dźwiękiem).
@@ -242,115 +244,6 @@ pub fn numer_monitora(nazwa_urzadzenia: &str) -> u32 {
     cyfry.chars().rev().collect::<String>().parse().unwrap_or(0)
 }
 
-/// Krótka nazwa ekranu do paska i zasobnika, np. „Ekran 2” (pusta nazwa = główny monitor).
-pub fn etykieta_ekranu(nazwa_urzadzenia: &str) -> String {
-    let nazwa = if nazwa_urzadzenia.is_empty() {
-        Monitor::primary().ok().and_then(|m| m.device_name().ok()).unwrap_or_default()
-    } else {
-        nazwa_urzadzenia.to_string()
-    };
-    match numer_monitora(&nazwa) {
-        0 => "Ekran".to_string(),
-        n => format!("Ekran {n}"),
-    }
-}
-
-/// Stały identyfikator monitora (ścieżka urządzenia z identyfikatorem producenta i portu); nie zmienia
-/// się, gdy Windows przenumeruje DISPLAYn po aktualizacji sterownika.
-pub fn trwaly_id(nazwa_urzadzenia: &str) -> Option<String> {
-    use windows::Win32::Graphics::Gdi::{DISPLAY_DEVICEW, EnumDisplayDevicesW};
-    const EDD_GET_DEVICE_INTERFACE_NAME: u32 = 1;
-    let nazwa: Vec<u16> = nazwa_urzadzenia.encode_utf16().chain(std::iter::once(0)).collect();
-    let mut dd = DISPLAY_DEVICEW { cb: std::mem::size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
-    unsafe {
-        EnumDisplayDevicesW(windows::core::PCWSTR(nazwa.as_ptr()), 0, &mut dd, EDD_GET_DEVICE_INTERFACE_NAME)
-            .ok()
-            .ok()?;
-    }
-    let id = crate::tekst_utf16(&dd.DeviceID);
-    (!id.is_empty()).then_some(id)
-}
-
-/// Monitory do wyboru w oknie.
-pub fn monitory() -> Vec<InfoMonitora> {
-    let glowny = Monitor::primary().ok().and_then(|m| m.device_name().ok());
-    Monitor::enumerate()
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|m| {
-            let id = m.device_name().ok()?;
-            let (w, h) = (m.width().ok()?, m.height().ok()?);
-            let hz = m.refresh_rate().unwrap_or(0);
-            let nazwa = m.name().unwrap_or_else(|_| id.trim_start_matches(r"\\.\").to_string());
-            let jest_glowny = glowny.as_deref() == Some(id.as_str());
-            let hdr = crate::karty::wyjscie_monitora(&id).is_some_and(|w| w.hdr);
-            let opis = format!(
-                "{nazwa} — {w}×{h}{}{}",
-                if hz > 0 { format!(", {hz} Hz") } else { String::new() },
-                if jest_glowny { " (główny)" } else { "" }
-            );
-            Some(InfoMonitora { numer: numer_monitora(&id), id, nazwa, szerokosc: w, wysokosc: h, hz, glowny: jest_glowny, hdr, opis })
-        })
-        .collect()
-}
-
-/// Monitor do nagrywania: najpierw po stałym identyfikatorze, potem po nazwie urządzenia, a gdy go
-/// nie ma (odłączony) — główny. Zwraca też, czy to monitor zastępczy.
-fn znajdz_monitor(nazwa: &str, id: &str) -> Result<(Monitor, String, bool), Blad> {
-    let wszystkie = Monitor::enumerate().unwrap_or_default();
-    if !id.is_empty()
-        && let Some(m) = wszystkie.iter().find(|m| m.device_name().ok().and_then(|n| trwaly_id(&n)).as_deref() == Some(id)) {
-            return Ok((*m, m.device_name()?, false));
-        }
-    if !nazwa.is_empty()
-        && let Some(m) = wszystkie.iter().find(|m| m.device_name().is_ok_and(|n| n == nazwa)) {
-            return Ok((*m, nazwa.to_string(), false));
-        }
-    let m = Monitor::primary()?;
-    let n = m.device_name()?;
-    Ok((m, n, !nazwa.is_empty() || !id.is_empty()))
-}
-
-/// Czy wybrany monitor jest znów podłączony (gdy nagrywamy zastępczy).
-pub fn monitor_wrocil(nazwa: &str, id: &str) -> bool {
-    znajdz_monitor(nazwa, id).is_ok_and(|(_, _, zastepczy)| !zastepczy)
-}
-
-/// Które opcjonalne ustawienia przechwytywania obsługuje ten Windows (starsze wersje Windows 10
-/// nie mają części z nich — wtedy zostawiamy domyślne zamiast przerywać nagrywanie).
-struct Mozliwosci {
-    kursor: bool,
-    bez_ramki: bool,
-    odstep_klatek: bool,
-}
-
-/// Sprawdzane raz na uruchomienie (Windows się w trakcie nie zmieni), bo pytają o to m.in. `Droga::z_ramka`
-/// przy każdym odświeżeniu stanu.
-fn mozliwosci_przechwytywania() -> &'static Mozliwosci {
-    static M: std::sync::OnceLock<Mozliwosci> = std::sync::OnceLock::new();
-    M.get_or_init(|| {
-        let m = Mozliwosci {
-            kursor: GraphicsCaptureApi::is_cursor_settings_supported().unwrap_or(false),
-            bez_ramki: GraphicsCaptureApi::is_border_settings_supported().unwrap_or(false),
-            odstep_klatek: GraphicsCaptureApi::is_minimum_update_interval_supported().unwrap_or(false),
-        };
-        let mut braki = Vec::new();
-        if !m.bez_ramki {
-            braki.push("wyłączanie żółtej ramki (nagrywanie działa, ramka może być widoczna)");
-        }
-        if !m.odstep_klatek {
-            braki.push("ograniczanie liczby klatek z ekranu (Clipeon odrzuca nadmiarowe sam)");
-        }
-        if !m.kursor {
-            braki.push("wybór kursora");
-        }
-        if !braki.is_empty() {
-            crate::dziennik::info(&format!("Ten Windows nie obsługuje: {} — używam ustawień domyślnych", braki.join(", ")));
-        }
-        m
-    })
-}
-
 // ---------- Parametry kodowania ----------
 
 /// Bitrate dopasowany do rozdzielczości: ustawienie dotyczy 1080p, przy większym ekranie potrzeba
@@ -396,7 +289,7 @@ fn zglos_problem(p: &Problem, opis: String) {
 
 /// Uchwyt trzymający nagrywanie obrazu przy życiu; zniszczenie go zatrzymuje nagrywanie.
 pub struct Wideo {
-    sterowanie: Option<CaptureControl<Przechwyt, Blad>>,
+    sterowanie: Option<Sterowanie>,
     /// Wątek Desktop Duplication w Clipeonie (droga DdaRam); zatrzymuje się przy zniszczeniu
     _dda: Option<crate::dda::Przechwyt>,
     stop: Arc<AtomicBool>,
@@ -542,8 +435,11 @@ pub fn uruchom(
 
     let mut cmd = crate::ffmpeg::komenda_nagrywania();
     cmd.args(["-hide_banner", "-loglevel", "error"]);
+    // Na macOS każda droga, która dochodzi do końca, przechodzi przez RAM (stąd ostrzeżenie o nadpisaniu)
+    #[cfg_attr(not(windows), allow(unused_assignments))]
     let mut wejscie_potoku = None;
     match droga {
+        #[cfg(windows)]
         Droga::Dda => {
             let wyj = p.wyjscie.clone().ok_or("nie wiadomo, do której karty podłączony jest monitor")?;
             enkodery::dziala_z_tekstura(enkoder, w, h, wyj.karta, Some(wyj.wyjscie))?;
@@ -553,6 +449,7 @@ pub fn uruchom(
                 &format!("ddagrab=output_idx={}:framerate={fps}:draw_mouse=1:video_size={w}x{h}", wyj.wyjscie),
             ]);
         }
+        #[cfg(windows)]
         Droga::Gfx => {
             let karta = p.karta_enkodera.ok_or("nie wiadomo, na której karcie koduje enkoder")?;
             // Próba na obrazie z ekranu, gdy monitor jest na karcie enkodera (klatki gfxcapture są takie same)
@@ -568,6 +465,9 @@ pub fn uruchom(
                 ),
             ]);
         }
+        // Na macOS ffmpeg nie ma ddagrab ani gfxcapture, więc `drogi()` ich nie proponuje
+        #[cfg(not(windows))]
+        Droga::Dda | Droga::Gfx => return Err("ta droga przechwytywania jest tylko na Windows".into()),
         Droga::Potok | Droga::DdaRam => {
             let (ew, eh) = p.ekran;
             let mut filtry = Vec::new();
@@ -794,101 +694,6 @@ fn bez_obrazu_z_przechwytywania(droga: Droga, klatki: i64, opis: &str) -> bool {
 pub(crate) struct OstatniaKlatka {
     pub(crate) piksele: Vec<u8>,
     pub(crate) nowa: bool,
-}
-
-struct Przechwyt {
-    wspolna: Arc<Mutex<OstatniaKlatka>>,
-    rozmiar: (u32, u32),
-    /// Własny bufor klatki: kopiujemy do niego poza blokadą, a z wątkiem taktującym tylko się zamieniamy
-    wlasna: Vec<u8>,
-    tymczasowy: Vec<u8>,
-    problem: Problem,
-    statystyki: Arc<Statystyki>,
-    /// Gdy Windows nie umie ograniczać klatek (przed 11 24H2), odrzucamy nadmiarowe sami — przed
-    /// kosztownym kopiowaniem z karty
-    min_odstep: Option<Duration>,
-    ostatnia: Option<Instant>,
-}
-
-type FlagiPrzechwytu = (Arc<Mutex<OstatniaKlatka>>, (u32, u32), Problem, Arc<Statystyki>, Option<Duration>);
-
-impl GraphicsCaptureApiHandler for Przechwyt {
-    type Flags = FlagiPrzechwytu;
-    type Error = Blad;
-
-    fn new(ctx: Context<Self::Flags>) -> Result<Self, Self::Error> {
-        let (wspolna, rozmiar, problem, statystyki, min_odstep) = ctx.flags;
-        Ok(Self { wspolna, rozmiar, wlasna: Vec::new(), tymczasowy: Vec::new(), problem, statystyki, min_odstep, ostatnia: None })
-    }
-
-    fn on_closed(&mut self) -> Result<(), Self::Error> {
-        zglos_problem(&self.problem, "przechwytywanie ekranu zostało przerwane przez system".into());
-        Ok(())
-    }
-
-    fn on_frame_arrived(&mut self, frame: &mut Frame, _: InternalCaptureControl) -> Result<(), Self::Error> {
-        if let (Some(min), Some(t)) = (self.min_odstep, self.ostatnia)
-            && t.elapsed() < min {
-                dolicz(&self.statystyki.pominiete, 1);
-                return Ok(());
-            }
-        self.ostatnia = Some(Instant::now());
-        let bufor = frame.buffer()?;
-        // Zmiana rozdzielczości: enkoder ma stały rozmiar — zgłaszamy, strażnik uruchomi nagrywanie od nowa
-        if (bufor.width(), bufor.height()) != self.rozmiar {
-            zglos_problem(&self.problem, format!("rozdzielczość ekranu zmieniła się na {}x{}", bufor.width(), bufor.height()));
-            return Ok(());
-        }
-        let piksele = bufor.as_nopadding_buffer(&mut self.tymczasowy);
-        self.wlasna.clear();
-        self.wlasna.extend_from_slice(piksele);
-        {
-            let mut w = self.wspolna.zablokuj();
-            std::mem::swap(&mut w.piksele, &mut self.wlasna);
-            w.nowa = true;
-        }
-        dolicz(&self.statystyki.przechwycone, 1);
-        Ok(())
-    }
-}
-
-/// Uchwyt do zatrzymania wątku przechwytywania Windows Graphics Capture.
-type Sterowanie = CaptureControl<Przechwyt, Blad>;
-
-fn uruchom_przechwyt(
-    monitor: &Monitor,
-    rozmiar: (u32, u32),
-    fps: u32,
-    problem: &Problem,
-    statystyki: &Arc<Statystyki>,
-) -> Result<(Sterowanie, Arc<Mutex<OstatniaKlatka>>), Blad> {
-    let rozmiar_klatki = (rozmiar.0 * rozmiar.1 * 4) as usize;
-    let wspolna = Arc::new(Mutex::new(OstatniaKlatka { piksele: vec![0; rozmiar_klatki], nowa: false }));
-    let mozliwosci = mozliwosci_przechwytywania();
-    let ustawienia = Settings::new(
-        *monitor,
-        if mozliwosci.kursor { CursorCaptureSettings::WithCursor } else { CursorCaptureSettings::Default },
-        // Starszy Windows 10 nie pozwala wyłączyć ramki — wtedy nagrywamy z ramką zamiast przerywać
-        if mozliwosci.bez_ramki { DrawBorderSettings::WithoutBorder } else { DrawBorderSettings::Default },
-        SecondaryWindowSettings::Default,
-        // Nie potrzebujemy klatek częściej niż nasze FPS (Windows 11 24H2+; wcześniej odrzucamy je sami)
-        if mozliwosci.odstep_klatek {
-            MinimumUpdateIntervalSettings::Custom(najkrotszy_odstep(fps))
-        } else {
-            MinimumUpdateIntervalSettings::Default
-        },
-        DirtyRegionSettings::Default,
-        ColorFormat::Bgra8,
-        (
-            wspolna.clone(),
-            rozmiar,
-            problem.clone(),
-            statystyki.clone(),
-            (!mozliwosci.odstep_klatek).then(|| najkrotszy_odstep(fps)),
-        ),
-    );
-    let sterowanie = Przechwyt::start_free_threaded(ustawienia)?;
-    Ok((sterowanie, wspolna))
 }
 
 /// Najkrótszy odstęp między klatkami przyjmowanymi z ekranu: pół okresu nagrania. Ekran nie podaje klatek

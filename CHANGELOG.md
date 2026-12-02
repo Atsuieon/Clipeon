@@ -1,5 +1,10 @@
 # Zmiany
 
+## 1.5.10
+
+- Na Windows bez zmian w działaniu. Kod Clipeona jest podzielony na część wspólną i części dla Windows i macOS — to pierwszy krok wersji na Maca (części Maca są w `src/macos/`).
+- Wersja na macOS (jeszcze bez nagrywania): okno, biblioteka klipów i edytor. GitHub buduje ją przy każdej zmianie jako plik `.dmg` (zakładka Actions, test „macos”). Do edycji potrzebny jest ffmpeg z Homebrew (`brew install ffmpeg`).
+
 ## 1.5.9
 
 - Prawy przycisk na rozmyciu (na obrazie albo na jego pasku pod osią) otwiera menu z „Usuń”.

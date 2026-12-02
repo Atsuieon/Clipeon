@@ -614,13 +614,13 @@ mod testy {
     #[test]
     fn proces_z_limitem_oddaje_wyjscie_albo_jest_zabijany() {
         use std::time::{Duration, Instant};
-        let mut echo = std::process::Command::new("cmd");
-        echo.args(["/C", "echo hej"]);
+        let mut echo = std::process::Command::new(if cfg!(windows) { "cmd" } else { "sh" });
+        echo.args(if cfg!(windows) { ["/C", "echo hej"] } else { ["-c", "echo hej"] });
         let (wyjscie, _) = uruchom_z_limitem(echo, Instant::now() + Duration::from_secs(10)).expect("cmd nie ruszył");
         assert_eq!(String::from_utf8_lossy(&wyjscie).trim(), "hej");
-        // Proces, który się nie mieści w limicie (ping trwa ~4 s), jest zabijany od razu po limicie
-        let mut dlugi = std::process::Command::new("ping");
-        dlugi.args(["-n", "5", "127.0.0.1"]);
+        // Proces, który się nie mieści w limicie (ping / sleep trwa ~4-5 s), jest zabijany od razu po limicie
+        let mut dlugi = std::process::Command::new(if cfg!(windows) { "ping" } else { "sleep" });
+        dlugi.args(if cfg!(windows) { &["-n", "5", "127.0.0.1"][..] } else { &["5"][..] });
         let start = Instant::now();
         assert!(uruchom_z_limitem(dlugi, Instant::now() + Duration::from_millis(300)).is_none());
         assert!(start.elapsed() < Duration::from_secs(2), "czekał {:?}", start.elapsed());
