@@ -26,14 +26,17 @@ jobs:
         run: cargo clippy --locked --all-targets
 
   # Wersja na Maca: testy, clippy i aplikacja .app w pliku .dmg (bez podpisu Apple, podpis „ad hoc”)
-  # do pobrania z zakładki Actions — dla testera.
+  # do pobrania z zakładki Actions — dla testera. Maki z procesorem Apple w GitHubie mają długie kolejki
+  # (2026-12-02 zadanie trzy razy anulowane po 15 min), więc budujemy na Macu z Intelem jedną aplikację
+  # dla obu procesorów (universal).
   macos:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
       - uses: Swatinem/rust-cache@v2
       - name: Testy jednostkowe
         run: cargo test --locked
@@ -43,12 +46,12 @@ jobs:
         with:
           node-version: 24
       - name: Aplikacja .dmg
-        run: npx --yes @tauri-apps/cli@2 build --bundles dmg --config '{"bundle":{"macOS":{"signingIdentity":"-","minimumSystemVersion":"13.0"}}}'
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles dmg --config '{"bundle":{"macOS":{"signingIdentity":"-","minimumSystemVersion":"13.0"}}}'
       - name: Plik .dmg do pobrania
         uses: actions/upload-artifact@v4
         with:
           name: clipeon-macos
-          path: target/release/bundle/dmg/*.dmg
+          path: target/universal-apple-darwin/release/bundle/dmg/*.dmg
           if-no-files-found: error
 
   # Okno (HTML + JS) w Chromium z udawanym Tauri: łapie błędy, przez które skrypt okna staje przy starcie
