@@ -20,7 +20,9 @@ pub fn teraz_100ns() -> i64 {
 /// w macOS), więc obraz i dźwięk dalej będą na jednej osi.
 #[cfg(target_os = "macos")]
 pub fn teraz_100ns() -> i64 {
-    (unsafe { libc::clock_gettime_nsec_np(libc::CLOCK_UPTIME_RAW) } / 100) as i64
+    let mut t = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    unsafe { libc::clock_gettime(libc::CLOCK_UPTIME_RAW, &mut t) };
+    t.tv_sec * 10_000_000 + t.tv_nsec / 100
 }
 
 /// Inne systemy (tylko do sprawdzania kompilacji): zegar monotoniczny.
