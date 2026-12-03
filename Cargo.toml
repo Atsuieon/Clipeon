@@ -1,6 +1,6 @@
 [package]
 name = "clipeon"
-version = "1.5.10"
+version = "1.6.0"
 edition = "2024"
 description = "Lekkie nagrywanie powtórek z gier dla Windows"
 authors = ["Atsuieon"]
@@ -31,6 +31,21 @@ windows-core = "0.62.2"
 # macOS (i sprawdzanie kompilacji na innych systemach): czas lokalny, wolne miejsce, zegar
 [target.'cfg(not(windows))'.dependencies]
 libc = "0.2"
+
+# macOS: przechwytywanie ekranu i dźwięku (ScreenCaptureKit), aplikacja na wierzchu i ikony (AppKit),
+# ekrany (CoreGraphics), skróty klawiszowe
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+tauri-plugin-global-shortcut = "2"
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

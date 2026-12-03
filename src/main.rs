@@ -1,7 +1,7 @@
 // Clipeon: lekki "instant replay" — trzyma ostatnie N sekund gry w RAM i zapisuje je na skrót.
 // W wersji release bez okna konsoli (program żyje w zasobniku).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Wersja na macOS jest w budowie (etap 0: bez nagrywania), więc część wspólnego kodu jest tam jeszcze nieużywana
+// Na macOS część wspólnego kodu (drogi przechwytywania z Windows, karty graficzne) jest nieużywana
 #![cfg_attr(not(windows), allow(dead_code))]
 
 mod aktualizacje;
@@ -36,6 +36,9 @@ mod rozpoznawanie;
 mod powiadomienie;
 mod rdzen;
 mod rysunek_dymka;
+#[cfg(not(windows))]
+#[path = "macos/sck.rs"]
+mod sck;
 #[cfg_attr(not(windows), path = "macos/schowek.rs")]
 mod schowek;
 #[cfg_attr(not(windows), path = "macos/skrot.rs")]

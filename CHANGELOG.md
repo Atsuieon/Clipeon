@@ -1,9 +1,15 @@
 # Zmiany
 
-## 1.5.10
+## 1.6.0
 
-- Na Windows bez zmian w działaniu. Kod Clipeona jest podzielony na część wspólną i części dla Windows i macOS — to pierwszy krok wersji na Maca (części Maca są w `src/macos/`).
-- Wersja na macOS (jeszcze bez nagrywania): okno, biblioteka klipów i edytor. GitHub buduje ją przy każdej zmianie jako plik `.dmg` (zakładka Actions, test „macos”). Do edycji potrzebny jest ffmpeg z Homebrew (`brew install ffmpeg`).
+- **Clipeon na Maca** (macOS 13 Ventura i nowszy, procesory Apple i Intel). Nagrywa w tle tak jak na Windows i ma to samo okno: bibliotekę klipów, edytor, filmy i ustawienia.
+  - Obraz: ScreenCaptureKit (bez żółtej ramki), kodowanie sprzętowe Maca (VideoToolbox, H.264 albo HEVC). Ekrany Retina nagrywają się w najwyżej 1440 px wysokości.
+  - Dźwięk: komputer (bez samego Clipeona), osobno gra i „Discord i reszta”, mikrofon. Komenda głosowa działa tak samo.
+  - Skróty ⌥F10 (klip), ⌥F9 (film) i ⌥F8 (znacznik) działają nad grą. Na laptopach klawisze F wciska się z klawiszem fn.
+  - Dymek „Klip zapisany” z kadrem w prawym górnym rogu, także nad grą na pełnym ekranie. Rozpoznawanie gry na wierzchu, jej nazwa i ikona w bibliotece, „Nagrywaj tylko grę”.
+  - Przy pierwszym starcie macOS pyta o zgodę na nagrywanie ekranu (i mikrofonu, gdy jest włączony). Wersja na Maca nie ma podpisu Apple, więc po każdej aktualizacji macOS może zapytać o zgodę jeszcze raz.
+  - Plik `.dmg` jest w każdym wydaniu obok instalatora dla Windows (z FFmpeg na licencji LGPL w środku), a aktualizacje przychodzą same, jak na Windows.
+- Na Windows bez zmian w działaniu: kod Clipeona jest tylko podzielony na część wspólną oraz części dla Windows i macOS (`src/macos/`).
 
 ## 1.5.9
 

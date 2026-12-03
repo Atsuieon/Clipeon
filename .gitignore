@@ -7,3 +7,4 @@
 !icons/*.png
 !docs/screenshots/*.png
 /node_modules
+/zasoby-mac

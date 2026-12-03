@@ -21,7 +21,9 @@ pub fn sciezka() -> &'static PathBuf {
     static SCIEZKA: OnceLock<PathBuf> = OnceLock::new();
     SCIEZKA.get_or_init(|| {
         if let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
-            for kandydat in [folder.join("ffmpeg").join(PLIK), folder.join(PLIK)] {
+            // macOS: zasoby aplikacji leżą w Clipeon.app/Contents/Resources, obok folderu z programem
+            let zasoby_maca = folder.join("../Resources/ffmpeg").join(PLIK);
+            for kandydat in [folder.join("ffmpeg").join(PLIK), folder.join(PLIK), zasoby_maca] {
                 if kandydat.is_file() {
                     return kandydat;
                 }

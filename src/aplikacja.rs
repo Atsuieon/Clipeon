@@ -928,7 +928,11 @@ pub fn uruchom() {
     // Windows nie spowalnia Clipeona w tle (oszczędzanie energii zaniżało tempo przechwytywania)
     #[cfg(windows)]
     crate::ffmpeg::bez_dlawienia(unsafe { windows::Win32::System::Threading::GetCurrentProcess() });
-    tauri::Builder::default()
+    let budowa = tauri::Builder::default();
+    // macOS: globalne skróty przez wtyczkę (na Windows RegisterHotKey w skrot.rs)
+    #[cfg(target_os = "macos")]
+    let budowa = budowa.plugin(tauri_plugin_global_shortcut::Builder::new().build());
+    budowa
         // Druga kopia programu tylko pokazuje okno pierwszej (skrót i enkoder są jedne)
         .plugin(tauri_plugin_single_instance::init(|app, _, _| pokaz_okno(app, "klipy")))
         .plugin(tauri_plugin_dialog::init())
@@ -986,6 +990,16 @@ pub fn uruchom() {
             // macOS: program żyje na pasku menu (jak przy zegarze na Windows), bez ikony w Docku
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            #[cfg(target_os = "macos")]
+            {
+                crate::skrot::ustaw_aplikacje(app.handle().clone());
+                // Zgoda na nagrywanie ekranu: przy pierwszym starcie macOS pokazuje prośbę, potem odsyła do
+                // Ustawień systemowych (rdzeń pokaże wtedy instrukcję w oknie)
+                if !crate::sck::jest_zgoda() {
+                    crate::dziennik::info("macOS: brak zgody na nagrywanie ekranu — proszę o nią");
+                    crate::sck::popros_o_zgode();
+                }
+            }
             let (cfg, blad_cfg) = match Config::wczytaj() {
                 Ok(c) => (c, None),
                 Err(e) => (Config::default(), Some(e)),

@@ -39,6 +39,9 @@ pub const KANDYDACI: &[Enkoder] = &[
     e("av1_amf", "AV1 — karta AMD (najmniejsze pliki)", Kodek::Av1),
     e("av1_nvenc", "AV1 — karta NVIDIA (najmniejsze pliki)", Kodek::Av1),
     e("av1_qsv", "AV1 — grafika Intel (najmniejsze pliki)", Kodek::Av1),
+    // Mac: sprzętowy enkoder Apple (VideoToolbox) — na Windows nie ma go w ffmpeg, więc go pomijamy
+    e("h264_videotoolbox", "H.264 — Mac (działa wszędzie)", Kodek::H264),
+    e("hevc_videotoolbox", "HEVC — Mac (mniejsze pliki)", Kodek::Hevc),
     // Karta przez Windows Media Foundation: działa też ze starszym sterownikiem NVIDIA (poniżej 570),
     // którego NVENC w naszym ffmpeg już nie obsługuje
     Enkoder {
@@ -54,6 +57,12 @@ pub const KANDYDACI: &[Enkoder] = &[
 ];
 
 pub const AUTO: &str = "auto";
+
+/// Enkoder, gdy żaden nie przeszedł próby (nagrywanie spróbuje go mimo to i zgłosi błąd ffmpeg).
+#[cfg(windows)]
+const ZAPASOWY: &str = "h264_mf";
+#[cfg(not(windows))]
+const ZAPASOWY: &str = "h264_videotoolbox";
 
 /// Rozdzielczość, w której domyślnie sprawdzamy enkodery (lista w ustawieniach, eksport).
 const PROBA_DOMYSLNA: (u32, u32) = (1280, 720);
@@ -254,7 +263,7 @@ fn stary_sterownik_nvidia(jest: &str, potrzebny: &str) -> String {
 
 /// Enkoder sprzętowy (karta), a nie procesor.
 fn sprzetowy(nazwa: &str) -> bool {
-    producent(nazwa).is_some() || nazwa == "h264_mf_sprzet"
+    producent(nazwa).is_some() || nazwa == "h264_mf_sprzet" || nazwa.ends_with("_videotoolbox")
 }
 
 /// Sprzętowa próba może się nie udać przy pierwszym podejściu (zimny start sterownika) — druga szansa.
@@ -497,12 +506,12 @@ pub fn do_nagrywania(wybrany: &str, w: u32, h: u32) -> Wybor {
             ostrzez(format!("Ekran {w}×{h} jest za duży dla enkodera — Clipeon nagrywa go zmniejszony do {mw}×{mh}."));
             return Wybor { nazwa: n, w: mw, h: mh };
         }
-    Wybor { nazwa: "h264_mf", w, h }
+    Wybor { nazwa: ZAPASOWY, w, h }
 }
 
 /// Enkoder do wersji przyciętych i zmniejszonych: zawsze H.264 (odtworzy go każdy komunikator).
 pub fn do_eksportu() -> &'static str {
-    najlepszy(Kodek::H264).unwrap_or("h264_mf")
+    najlepszy(Kodek::H264).unwrap_or(ZAPASOWY)
 }
 
 /// Sprzętowy enkoder danej rodziny (do zmniejszania filmów) albo None, gdy karta takiego nie ma.
@@ -535,7 +544,12 @@ pub fn format_wejscia(nazwa: &str) -> Option<&'static str> {
     // AMD: z wejściem BGRA h264_amf zapisywał pełny zakres kolorów (yuvj420p, „pc”) mimo `-color_range tv`,
     // a część odtwarzaczy pokazuje wtedy wyblakłe albo przepalone kolory. Z NV12 w zakresie TV klip ma
     // zakres TV i znaczniki BT.709 jak z każdej innej karty.
-    if nazwa.ends_with("_qsv") || nazwa.ends_with("_amf") || nazwa.starts_with("h264_mf") || nazwa == "libx264" {
+    if nazwa.ends_with("_qsv")
+        || nazwa.ends_with("_amf")
+        || nazwa.starts_with("h264_mf")
+        || nazwa == "libx264"
+        || nazwa.ends_with("_videotoolbox")
+    {
         Some("nv12")
     } else if nazwa == "libopenh264" {
         Some("yuv420p")
@@ -566,6 +580,14 @@ pub fn argumenty_nagrywania(nazwa: &str, fps: u32, lekki: bool) -> Vec<String> {
         }
         n if n.ends_with("_qsv") => s(&["-c:v", n, "-preset", if lekki { "veryfast" } else { "faster" }, "-forced_idr", "1"]),
         "libx264" => s(&["-c:v", "libx264", "-preset", if lekki { "superfast" } else { "veryfast" }, "-sc_threshold", "0", "-keyint_min", &g]),
+        // Kodowanie na bieżąco (bez czekania na kolejne klatki); przy „lekkim” — szybciej kosztem jakości
+        n if n.ends_with("_videotoolbox") => {
+            let mut a = s(&["-c:v", n, "-realtime", "1", "-allow_sw", "1"]);
+            if lekki {
+                a.extend(s(&["-prio_speed", "1"]));
+            }
+            a
+        }
         n => znajdz(n).map(wybor_enkodera).unwrap_or_else(|| s(&["-c:v", n])),
     };
     if lekki && nazwa.ends_with("_amf") {
@@ -593,6 +615,7 @@ pub fn argumenty_eksportu(nazwa: &str, bps: u64, sztywny_limit: bool) -> Vec<Str
         n if n.ends_with("_nvenc") => s(&["-c:v", n, "-preset", "p5", "-rc", "vbr"]),
         n if n.ends_with("_qsv") => s(&["-c:v", n, "-preset", "medium"]),
         "libx264" => s(&["-c:v", "libx264", "-preset", "medium"]),
+        n if n.ends_with("_videotoolbox") => s(&["-c:v", n, "-allow_sw", "1"]),
         n => znajdz(n).map(wybor_enkodera).unwrap_or_else(|| s(&["-c:v", n])),
     };
     a.extend(s(&["-b:v", &b, "-maxrate", &max, "-bufsize", &b]));
@@ -708,6 +731,17 @@ mod testy {
         let a = argumenty_nagrywania("h264_mf_sprzet", 60, false);
         assert!(a.windows(2).any(|w| w == ["-c:v", "h264_mf"]));
         assert!(a.windows(2).any(|w| w == ["-hw_encoding", "1"]));
+    }
+
+    #[test]
+    fn enkoder_maca() {
+        assert_eq!(format_wejscia("hevc_videotoolbox"), Some("nv12"));
+        assert!(sprzetowy("h264_videotoolbox"));
+        assert_eq!(producent("h264_videotoolbox"), None);
+        let a = argumenty_nagrywania("h264_videotoolbox", 60, false);
+        assert!(a.windows(2).any(|w| w == ["-realtime", "1"]));
+        assert!(a.windows(2).any(|w| w[0] == "-bsf:v" && w[1].starts_with("h264_metadata")));
+        assert!(argumenty_nagrywania("h264_videotoolbox", 60, true).contains(&"-prio_speed".to_string()));
     }
 
     #[test]

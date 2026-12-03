@@ -318,6 +318,8 @@ window.SLOWNIK_EN = {
   "AV1 — karta AMD (najmniejsze pliki)": "AV1 — AMD card (smallest files)",
   "AV1 — karta NVIDIA (najmniejsze pliki)": "AV1 — NVIDIA card (smallest files)",
   "AV1 — grafika Intel (najmniejsze pliki)": "AV1 — Intel graphics (smallest files)",
+  "H.264 — Mac (działa wszędzie)": "H.264 — Mac (plays everywhere)",
+  "HEVC — Mac (mniejsze pliki)": "HEVC — Mac (smaller files)",
   "H.264 — karta przez Windows (starszy sterownik)": "H.264 — card through Windows (older driver)",
   "H.264 — procesor (wolniejsze, gdy karta nie działa)": "H.264 — processor (slower, when the card doesn't work)",
   "Pełna jakość — bez zmian (największy plik)": "Full quality — unchanged (largest file)",

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- macOS: dopisywane przez Tauri do Info.plist aplikacji (tylko wersja na Maca). -->
+<plist version="1.0">
+<dict>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Clipeon nagrywa mikrofon do klipów, gdy włączysz to w ustawieniach. / Clipeon records your microphone into clips when you turn it on in settings.</string>
+	<key>NSScreenCaptureUsageDescription</key>
+	<string>Clipeon nagrywa ekran w tle, żeby zapisać ostatnie sekundy gry jako klip. / Clipeon records the screen in the background to save the last seconds of your game as a clip.</string>
+	<key>LSUIElement</key>
+	<true/>
+</dict>
+</plist>
