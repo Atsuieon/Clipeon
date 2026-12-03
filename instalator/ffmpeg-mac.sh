@@ -29,7 +29,8 @@ for arch in arm64 x86_64; do
       # Budowanie dla drugiego procesora (FFmpeg nazywa arm64 „aarch64”)
       dodatkowe=(--enable-cross-compile --target-os=darwin --arch="$([ "$arch" = arm64 ] && echo aarch64 || echo x86_64)")
     fi
-    ../zrodla/configure "${wspolne[@]}" "${dodatkowe[@]}" \
+    # ${x[@]+…}: pusta tablica bez błędu „unbound variable” w bashu 3.2 z macOS
+    ../zrodla/configure "${wspolne[@]}" ${dodatkowe[@]+"${dodatkowe[@]}"} \
       --cc="clang -arch $arch" --extra-cflags="$flagi" --extra-ldflags="$flagi" \
       --prefix="$praca/inst-$arch" > configure.log || { tail -50 configure.log; tail -50 ffbuild/config.log; exit 1; }
     make -j"$procesory" ffmpeg > make.log 2>&1 || { tail -80 make.log; exit 1; }
