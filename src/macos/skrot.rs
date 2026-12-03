@@ -105,19 +105,22 @@ fn obsluz(rx: mpsc::Receiver<Polecenie>) {
             Err(mpsc::RecvTimeoutError::Timeout) => None,
             Err(mpsc::RecvTimeoutError::Disconnected) => return,
         };
-        let Some(app) = APLIKACJA.get() else { continue };
         match polecenie {
             Some(Polecenie::Zarejestruj { id, skrot, akcja, zglos }) => czekajace.push((id, skrot, akcja, zglos)),
             Some(Polecenie::Zwolnij { id }) => {
                 czekajace.retain(|c| c.0 != id);
                 if let Some(i) = zarejestrowane.iter().position(|z| z.0 == id) {
                     let (_, skrot) = zarejestrowane.remove(i);
-                    let _ = app.global_shortcut().unregister(skrot.as_str());
+                    if let Some(app) = APLIKACJA.get() {
+                        let _ = app.global_shortcut().unregister(skrot.as_str());
+                    }
                 }
                 continue;
             }
             None => {}
         }
+        // Aplikacja jeszcze startuje: skróty czekają (najwyżej 3 s do następnej próby)
+        let Some(app) = APLIKACJA.get() else { continue };
         // Próba rejestracji wszystkich czekających (nowy albo ponowiony po 3 s)
         let mut dalej = Vec::new();
         for (id, skrot, akcja, zglos) in czekajace.drain(..) {

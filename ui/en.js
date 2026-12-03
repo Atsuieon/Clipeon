@@ -80,6 +80,8 @@ window.SLOWNIK_EN = {
   "Limit w GB": "Limit in GB",
   "System": "System",
   "Uruchamiaj razem z Windows": "Start with Windows",
+  "Uruchamiaj razem z macOS": "Start with macOS",
+  "Clipeon działa w tle jako ikona na pasku menu u góry ekranu.": "Clipeon runs in the background as an icon in the menu bar at the top of the screen.",
   "Clipeon działa w tle jako ikona na pasku zadań, obok zegara.": "Clipeon runs in the background as an icon on the taskbar, next to the clock.",
   "Ikona zawsze widoczna na pasku zadań": "Icon always visible on the taskbar",
   "Obok zegara, a nie schowana pod strzałką „^”.": "Next to the clock, not hidden under the “^” arrow.",
