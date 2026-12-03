@@ -1092,6 +1092,12 @@ sprawdz(zl?.format === "gif" && zl.zastap === false && zl.rozmiar_mb === 10 && z
 sprawdz(await strona.isHidden("#wynik-otworz"), "„Otwórz” przy GIF-ie (podgląd go nie odtworzy)");
 await zrzut("5-gif");
 
+// Edytor: przycisk odtwarzania na środku paska sterowania
+{
+  const [g, st] = await v(() => [$("graj").getBoundingClientRect(), document.querySelector(".sterowanie").getBoundingClientRect()]);
+  const srodek = g.left + g.width / 2 - (st.left + st.width / 2);
+  sprawdz(Math.abs(srodek) < 3, `przycisk odtwarzania nie stoi na środku (o ${srodek} px)`);
+}
 // Pełny ekran: przyciemnienie pod sterowaniem
 await v(() => $("okno-odtwarzacza").classList.add("pelny"));
 const fade = await v(() => getComputedStyle($("okno-odtwarzacza"), "::after").backgroundImage);
@@ -1105,6 +1111,11 @@ await v(() => {
   odswiezEdytor();
 });
 sprawdz((await strona.isHidden("#kadr")) && (await strona.isHidden("#kadruj")) && (await strona.isHidden("#sciezki-dzwieku")), "w pełnym ekranie widać kadrowanie albo ścieżki dźwięku");
+{
+  // Przycisk pełnego ekranu na samym końcu po prawej, za osią czasu
+  const [os, pe] = await v(() => [$("os").getBoundingClientRect().right, $("pelny-ekran").getBoundingClientRect().left]);
+  sprawdz(pe >= os, `w pełnym ekranie przycisk pełnego ekranu nie jest po prawej od osi (${pe} < ${os})`);
+}
 await zrzut("6-pelny");
 await v(() => $("okno-odtwarzacza").classList.remove("pelny"));
 sprawdz((await strona.isVisible("#kadr")) && (await strona.isVisible("#sciezki-dzwieku")), "po wyjściu z pełnego ekranu kadr albo ścieżki nie wracają");

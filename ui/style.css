@@ -1120,7 +1120,17 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .predkosci .segment { padding: 5px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 #rozmyj[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
 .okno-odtwarzacza:not(.pelny) .sterowanie .os { order: 10; flex: 1 1 100%; margin: 6px 0 0 var(--opis-sciezki); }
+/* Edytor: czas po lewej, odtwarzanie na środku, prędkość i narzędzia po prawej (siatka zamiast flexa,
+   żeby przycisk stał dokładnie na środku niezależnie od szerokości boków) */
+.okno-odtwarzacza:not(.pelny) .sterowanie { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 12px; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .graj { grid-column: 2; grid-row: 1; width: 44px; height: 44px; padding: 0; justify-content: center; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .graj svg.ikona { width: 18px; height: 18px; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .czas { grid-column: 1; grid-row: 1; justify-self: start; }
+.okno-odtwarzacza:not(.pelny) .sterowanie-prawo { grid-column: 3; grid-row: 1; justify-self: end; margin-left: 0; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .os { grid-column: 1 / -1; grid-row: 2; }
 .okno-odtwarzacza.pelny .sterowanie-prawo .predkosci, .okno-odtwarzacza.pelny #rozmyj { display: none; }
+/* W pełnym ekranie oś stoi w środku, a przycisk pełnego ekranu na samym końcu po prawej (jak w odtwarzaczach filmów) */
+.okno-odtwarzacza.pelny .sterowanie-prawo { order: 20; margin-left: 0; }
 /* Czas nad uchwytami przycinania (gdy klip jest przycięty) */
 .uchwyt-czas {
   display: none; position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);

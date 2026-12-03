@@ -9,7 +9,8 @@
   - Dymek „Klip zapisany” z kadrem w prawym górnym rogu, także nad grą na pełnym ekranie. Rozpoznawanie gry na wierzchu, jej nazwa i ikona w bibliotece, „Nagrywaj tylko grę”.
   - Przy pierwszym starcie macOS pyta o zgodę na nagrywanie ekranu (i mikrofonu, gdy jest włączony). Wersja na Maca nie ma podpisu Apple, więc po każdej aktualizacji macOS może zapytać o zgodę jeszcze raz.
   - Plik `.dmg` jest w każdym wydaniu obok instalatora dla Windows (z FFmpeg na licencji LGPL w środku), a aktualizacje przychodzą same, jak na Windows.
-- Na Windows bez zmian w działaniu: kod Clipeona jest tylko podzielony na część wspólną oraz części dla Windows i macOS (`src/macos/`).
+- **Edytor (Windows i Mac):** przycisk odtwarzania stoi teraz na środku paska pod obrazem, czas po lewej, prędkość i narzędzia po prawej. W podglądzie na pełnym ekranie przycisk pełnego ekranu jest na samym końcu po prawej, za osią czasu.
+- Na Windows poza edytorem bez zmian w działaniu: kod Clipeona jest tylko podzielony na część wspólną oraz części dla Windows i macOS (`src/macos/`).
 
 ## 1.5.9
 
