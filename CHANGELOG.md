@@ -10,6 +10,8 @@
   - Przy pierwszym starcie macOS pyta o zgodę na nagrywanie ekranu (i mikrofonu, gdy jest włączony). Wersja na Maca nie ma podpisu Apple, więc po każdej aktualizacji macOS może zapytać o zgodę jeszcze raz.
   - Plik `.dmg` jest w każdym wydaniu obok instalatora dla Windows (z FFmpeg na licencji LGPL w środku), a aktualizacje przychodzą same, jak na Windows.
 - **Edytor (Windows i Mac):** przycisk odtwarzania stoi teraz na środku paska pod obrazem, czas po lewej, prędkość i narzędzia po prawej. W podglądzie na pełnym ekranie przycisk pełnego ekranu jest na samym końcu po prawej, za osią czasu.
+- **Wyciszanie kawałka dźwięku od nowa:** kliknij w wykres ścieżki (np. Mikrofon) w miejscu, gdzie ma się zacząć cisza — pojawi się żółta kreska — i kliknij drugi raz tam, gdzie ma się skończyć. Albo po prostu przeciągnij w bok od lewej do prawej. Wyciszenie powstaje od razu, bez okienka; wyciszeń może być kilka, a zachodzące na siebie łączą się w jedno. Przypadkową kreskę albo wyciszenie usuwa prawy przycisk → „Usuń” (kreskę także Esc). Kliknięcie w żółte pole dalej pozwala zostawić np. 30% zamiast ciszy.
+- **Klipy pojawiają się od razu po uruchomieniu Clipeona.** Lista nie czeka już, aż Clipeon sprawdzi karty graficzne i uruchomi nagrywanie (to trwało 2–4 s), a okno nie zamarza w tym czasie.
 - Na Windows poza edytorem bez zmian w działaniu: kod Clipeona jest tylko podzielony na część wspólną oraz części dla Windows i macOS (`src/macos/`).
 
 ## 1.5.9

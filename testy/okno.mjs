@@ -58,7 +58,9 @@ function udawanyTauri() {
       (window.__bledyOkna ||= []).push(a.opis);
     },
     // Język z „zapisanych ustawień” (przetrwa przeładowanie strony, jak config w rdzeniu)
-    ustawienia: () => ({ cfg: { ...structuredClone(cfg), jezyk: (() => {
+    // __wolneUstawienia (ms): jak Clipeon tuż po starcie, gdy wykrywanie enkoderów jeszcze trwa
+    ustawienia: async () => (window.__wolneUstawienia && (await new Promise((r) => setTimeout(r, window.__wolneUstawienia))), odpowiedzi.ustawieniaTeraz()),
+    ustawieniaTeraz: () => ({ cfg: { ...structuredClone(cfg), jezyk: (() => {
       try {
         return sessionStorage.getItem("test.jezyk") || cfg.jezyk;
       } catch {
@@ -1362,9 +1364,14 @@ await strona.mouse.down();
 await strona.mouse.move(xNa(5.5), yFali, { steps: 2 });
 await strona.mouse.move(xNa(10), yFali, { steps: 6 });
 await strona.mouse.up();
-sprawdz(await strona.isVisible("#okienko-wyciszenia"), "przeciągnięcie w bok po ścieżce nie otwiera okienka ściszenia");
+// 1.6.0: przeciągnięcie od razu wycisza (bez okienka), kliknięcie w żółte pole otwiera suwak
+let ws0 = await v(() => wyciszenia.map((w) => ({ ...w })));
+sprawdz(ws0.length === 1 && ws0[0].glosnosc === 0 && Math.abs(ws0[0].od - 5) < 0.2 && Math.abs(ws0[0].koniec - 10) < 0.2, `przeciągnięcie w bok nie wycisza od 5 do 10 s: ${JSON.stringify(ws0)}`);
+sprawdz(await strona.isHidden("#okienko-wyciszenia"), "przeciągnięcie w bok otwiera okienko");
 sprawdz((await v(() => sciezkiGlosu[0].glosnosc)) === 1, "przeciągnięcie w bok zmieniło głośność całej ścieżki");
-sprawdz((await strona.locator("#okienko-wyciszenia button:visible").count()) === 2, "w okienku ściszenia są inne przyciski niż „Zastosuj” i „Na wszystkich”");
+await strona.locator(".wyciszenie .wyciszenie-napis").first().click();
+sprawdz(await strona.isVisible("#okienko-wyciszenia"), "kliknięcie w żółte pole nie otwiera okienka ściszenia");
+sprawdz((await strona.locator("#okienko-wyciszenia button:visible").count()) >= 2, "w okienku ściszenia brakuje przycisków");
 sprawdz((await strona.textContent("#wyciszenie-procent")) === "0% · cisza", `okienko nie zaczyna od ciszy: ${await strona.textContent("#wyciszenie-procent")}`);
 await strona.locator("#wyciszenie-suwak").fill("30");
 sprawdz((await strona.textContent("#wyciszenie-procent")) === "30%", "suwak nie zmienia procentu w okienku");
@@ -1420,12 +1427,51 @@ await v(() => {
 });
 await strona.locator(".wyciszenie .wyciszenie-x").first().click();
 sprawdz((await v(() => wyciszenia.length)) === 0 && (await strona.locator(".wyciszenie").count()) === 0, "✕ nie usuwa ściszenia");
+// Klik — klik (1.6.0): pierwsze kliknięcie stawia kreskę, drugie tworzy wyciszony kawałek; może ich być kilka
+{
+  const fala1 = await strona.locator(".fala").nth(1).boundingBox();
+  const x1 = (t) => fala1.x + (fala1.width * t) / 20;
+  const y1 = fala1.y + fala1.height / 2;
+  await strona.mouse.click(x1(2), y1);
+  sprawdz((await strona.locator(".fala").nth(1).locator(".kreska-wyciszenia").count()) === 1, "pierwsze kliknięcie w wykres nie stawia kreski");
+  await zrzut("15-kreska-wyciszenia");
+  await strona.mouse.click(x1(4), y1);
+  let w = await v(() => wyciszenia.map((w) => ({ ...w })));
+  sprawdz(w.length === 1 && w[0].sciezka === 1 && w[0].glosnosc === 0 && Math.abs(w[0].od - 2) < 0.2 && Math.abs(w[0].koniec - 4) < 0.2, `klik — klik nie wycisza od 2 do 4 s: ${JSON.stringify(w)}`);
+  sprawdz((await strona.locator(".kreska-wyciszenia").count()) === 0, "kreska zostaje po drugim kliknięciu");
+  // Drugi kawałek tej samej ścieżki
+  await strona.mouse.click(x1(12), y1);
+  await strona.mouse.click(x1(15), y1);
+  sprawdz((await v(() => wyciszenia.length)) === 2, "nie da się zrobić drugiego wyciszenia");
+  await v(() => ($("dymek").hidden = true));
+  await zrzut("16-dwa-wyciszenia");
+  // Przypadkowa kreska: prawy przycisk → „Usuń”
+  await strona.mouse.click(x1(8), y1);
+  const kr = await strona.locator(".kreska-wyciszenia").boundingBox();
+  await strona.mouse.click(kr.x + kr.width / 2, kr.y + kr.height / 2, { button: "right" });
+  sprawdz(await strona.isVisible('#menu button:has-text("Usuń")'), "prawy przycisk na kresce nie pokazuje „Usuń”");
+  await strona.click('#menu button:has-text("Usuń")');
+  sprawdz((await strona.locator(".kreska-wyciszenia").count()) === 0 && (await v(() => wyciszenia.length)) === 2, "„Usuń” nie usuwa samej kreski");
+  // Prawy przycisk na żółtym polu → „Usuń”
+  await strona.locator(".fala").nth(1).locator(".wyciszenie").first().click({ button: "right", position: { x: 4, y: 30 } });
+  await strona.click('#menu button:has-text("Usuń")');
+  sprawdz((await v(() => wyciszenia.length)) === 1, "„Usuń” z prawego przycisku nie usuwa wyciszenia");
+  // Esc też chowa kreskę
+  await strona.mouse.click(x1(8), y1);
+  await strona.keyboard.press("Escape");
+  sprawdz((await strona.locator(".kreska-wyciszenia").count()) === 0 && !(await strona.isHidden("#odtwarzacz")), "Esc nie chowa kreski albo zamyka edytor");
+  await v(() => {
+    wyciszenia = [];
+    odswiezEdytor();
+  });
+}
 // Pionowe przeciągnięcie dalej zmienia głośność całej ścieżki
 await strona.mouse.move(xNa(3), yFali);
 await strona.mouse.down();
 await strona.mouse.move(xNa(3), yFali - 12, { steps: 4 });
 await strona.mouse.up();
 sprawdz((await v(() => sciezkiGlosu[0].glosnosc)) > 1, "przeciągnięcie w górę nie podgłaśnia ścieżki");
+
 sprawdz((await v(() => wyciszenia.length)) === 0 && (await strona.isHidden("#okienko-wyciszenia")), "przeciągnięcie w górę otworzyło ściszanie");
 
 // Rozmycie prostokątem (1.5.8): B włącza rysowanie, prostokąt na obrazie, sekundy na białym pasku pod osią
@@ -1761,6 +1807,25 @@ await en.waitForTimeout(500);
 sprawdz((await en.textContent('[data-zakladka="ustawienia"]')).trim() === "Settings", "PL→EN (drugi raz): zakładka nie jest po angielsku");
 sprawdz((await en.evaluate(() => window.__bledyOkna || [])).length === 0, `EN: błędy okna: ${(await en.evaluate(() => window.__bledyOkna || [])).join(" | ")}`);
 serwer.close();
+
+// Start Clipeona: klipy pojawiają się od razu, choć ustawienia (wykrywanie enkoderów) przychodzą po 3 s
+{
+  const wolna = await przegladarka.newPage({ viewport: { width: 1200, height: 800 } });
+  wolna.on("pageerror", (e) => bledy.push(`wolny start: błąd skryptu: ${e.message}`));
+  await wolna.addInitScript(udawanyTauri);
+  await wolna.addInitScript(() => {
+    window.__wolneUstawienia = 3000;
+    window.__klipy = [1, 2, 3].map((i) => ({ sciezka: `C:\\Klipy\\Clipeon_${i}.mp4`, nazwa: `Clipeon_${i}.mp4`, rozmiar: 50e6, czas_ms: Date.now() - i * 1000, pulpit: false, film: false }));
+  });
+  await wolna.goto(pathToFileURL(ui + "index.html").href);
+  await wolna.waitForTimeout(600);
+  sprawdz((await wolna.locator(".klip").count()) === 3, `wolny start: klipy czekają na ustawienia (${await wolna.locator(".klip").count()} z 3 po 0,6 s)`);
+  await wolna.evaluate(() => (window.__klipy = []));
+  await wolna.evaluate(() => wczytajKlipy());
+  await wolna.waitForTimeout(3200);
+  sprawdz((await wolna.textContent("#pusto-tekst")).includes("Alt+F10"), `wolny start: brak podpowiedzi przy pustej liście po wczytaniu ustawień: „${await wolna.textContent("#pusto-tekst")}”`);
+  await wolna.close();
+}
 
 sprawdz((await strona.evaluate(() => window.__bledyOkna || [])).length === 0, `błędy okna: ${(await strona.evaluate(() => window.__bledyOkna || [])).join(" | ")}`);
 await przegladarka.close();

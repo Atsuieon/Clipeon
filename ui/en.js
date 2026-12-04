@@ -146,6 +146,8 @@ window.SLOWNIK_EN = {
   "cały klip": "whole clip",
   "Ściszone fragmenty": "Quieter parts",
   "Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność.": "Drag an edge of the yellow area to change the time. Click the area to change the volume.",
+  "Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność. Prawy przycisk: usuń.": "Drag an edge of the yellow area to change the time. Click the area to change the volume. Right-click: delete.",
+  "Wyciszenie kawałka: kliknij początek i koniec albo przeciągnij w bok": "Mute a part: click its start and end, or drag sideways",
   "Rozmycia": "Blurs",
   "Zaznacz, co rozmyć.": "Select what to blur.",
   "Cały obraz": "Full picture",
@@ -400,6 +402,7 @@ window.SLOWNIK_EN = {
  },
  "wzory": [
   ["^z (.+) s$", "of $1 s"],
+  ["^Cisza · (.+)$", "Silent · $1"],
   ["^Rozmycie (\\d+)$", "Blur $1"],
   ["^Rozmycie · (.+)$", "Blur · $1"],
   ["^Usuń: (.+)$", "Remove: $1"],

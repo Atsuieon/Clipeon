@@ -1077,7 +1077,7 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
    sekcje wyborów (przewijane, gdy się nie mieszczą) i „Zapisz” na stałe na dole. */
 #odtwarzacz { padding: 0; place-items: stretch; background: #030303; }
 .okno-odtwarzacza:not(.pelny) {
-  --panel: 300px; --opis-sciezki: 112px;
+  --panel: 300px; --opis-sciezki: 132px;
   width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; overflow: hidden;
   display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); background: #050505;
 }
@@ -1323,3 +1323,7 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 .po-zapisie-wroc { position: absolute; top: 14px; right: 14px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
 /* Obraz pod spodem i tak jest zasłonięty — chowamy go (warstwa wideo pod zaokrągloną sceną zostawiała jasne rogi) */
 .scena:has(> .po-zapisie:not([hidden])) video { visibility: hidden; }
+
+/* Wyciszanie klik — klik (1.6.0): żółta kreska po pierwszym kliknięciu w wykres (prawy przycisk przy niej = „Usuń”) */
+.kreska-wyciszenia { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--zolty-sciszenia); z-index: 2; pointer-events: none; }
+
