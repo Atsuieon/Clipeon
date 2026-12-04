@@ -1172,7 +1172,7 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .ucho.lewe { left: -5px; }
 .ucho.prawe { right: -5px; }
 
-/* Ściszony fragment na ścieżce: żółte pole w ukośne paski z napisem „30% · 5 s” i ✕ */
+/* Ściszony fragment na ścieżce: żółte pole w ukośne paski z napisem „Cisza” albo „30%” i ✕ */
 .wyciszenie {
   position: absolute; top: 0; bottom: 0; z-index: 1; cursor: pointer; touch-action: none;
   border-left: 2px solid var(--zolty-sciszenia); border-right: 2px solid var(--zolty-sciszenia);
@@ -1188,9 +1188,11 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .wyciszenie-x:hover { background: rgba(0, 0, 0, 0.15); }
 .wyciszenie-x svg.ikona { width: 11px; height: 11px; }
 .fala-zaznaczenie { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(255, 255, 255, 0.16); border-left: 2px solid #fff; border-right: 2px solid #fff; pointer-events: none; }
-/* Linia głośności i procent nad polami ściszeń */
+/* 1.6.0: żółte pole wyciszenia leży nad białą linią głośności (brosky: linia przecinała napis „Cisza”),
+   a nad nim jest tylko głowica odtwarzania */
 .studio-lewa .fala-linia { z-index: 2; }
-.studio-lewa .fala-glowica { z-index: 2; }
+.studio-lewa .wyciszenie { z-index: 3; }
+.studio-lewa .fala-glowica { z-index: 4; }
 
 /* Okienko ściszania: suwak 0–100%, „Zastosuj” i „Na wszystkich ścieżkach” */
 .okienko-wyciszenia {
@@ -1326,4 +1328,16 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 
 /* Wyciszanie klik — klik (1.6.0): żółta kreska po pierwszym kliknięciu w wykres (prawy przycisk przy niej = „Usuń”) */
 .kreska-wyciszenia { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--zolty-sciszenia); z-index: 2; pointer-events: none; }
+
+/* Czas przy osi (1.6.0, wariant „Czas 3”): aktualny po lewej stronie osi, długość klipu po prawej.
+   Oś (a z nią skala, ścieżki i paski rozmyć, które biorą jej szerokość) kończy się wcześniej o miejsce na czas. */
+.os-czas { display: none; }
+.okno-odtwarzacza:not(.pelny) .sterowanie > .czas { display: none; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .os { margin-right: 56px; }
+.okno-odtwarzacza:not(.pelny) .os-czas {
+  display: block; position: absolute; top: 18px; transform: translateY(-50%); pointer-events: none;
+  font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.okno-odtwarzacza:not(.pelny) .os-czas.teraz { right: calc(100% + 18px); color: #fff; }
+.okno-odtwarzacza:not(.pelny) .os-czas.calosc { left: calc(100% + 18px); color: var(--pomoc); }
 

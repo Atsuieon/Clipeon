@@ -158,6 +158,7 @@ window.SLOWNIK_EN = {
   "Na wszystkich ścieżkach": "On all tracks",
   "Usuń ściszenie": "Remove",
   "0% · cisza": "0% · silent",
+  "Cisza": "Silent",
   "Wszystkie ścieżki": "All tracks",
   "Zapisz z rozmyciem": "Save with blur",
   "Zapisz ze ściszeniem": "Save with quieter parts",
@@ -402,7 +403,6 @@ window.SLOWNIK_EN = {
  },
  "wzory": [
   ["^z (.+) s$", "of $1 s"],
-  ["^Cisza · (.+)$", "Silent · $1"],
   ["^Rozmycie (\\d+)$", "Blur $1"],
   ["^Rozmycie · (.+)$", "Blur · $1"],
   ["^Usuń: (.+)$", "Remove: $1"],

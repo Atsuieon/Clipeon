@@ -1100,6 +1100,11 @@ await zrzut("5-gif");
   const srodek = g.left + g.width / 2 - (st.left + st.width / 2);
   sprawdz(Math.abs(srodek) < 3, `przycisk odtwarzania nie stoi na środku (o ${srodek} px)`);
 }
+// Edytor: czas przy osi — aktualny po lewej, długość klipu po prawej
+{
+  const [os, teraz, calosc, czas] = await v(() => [$("os"), $("czas-teraz"), $("czas-calosc"), $("czas")].map((e) => e.getBoundingClientRect().toJSON()));
+  sprawdz(teraz.width > 0 && teraz.right <= os.left && calosc.width > 0 && calosc.left >= os.right && czas.width === 0, `czas nie stoi przy osi: ${JSON.stringify({ os, teraz, calosc, czas })}`);
+}
 // Pełny ekran: przyciemnienie pod sterowaniem
 await v(() => $("okno-odtwarzacza").classList.add("pelny"));
 const fade = await v(() => getComputedStyle($("okno-odtwarzacza"), "::after").backgroundImage);
@@ -1382,7 +1387,7 @@ let ws = await v(() => wyciszenia.map((w) => ({ ...w })));
 sprawdz(ws.length === 1 && ws[0].sciezka === 0 && Math.abs(ws[0].od - 5) < 0.2 && Math.abs(ws[0].koniec - 10) < 0.2 && ws[0].glosnosc === 0.3, `Enter nie dodaje ściszenia 30% od 5 do 10 s: ${JSON.stringify(ws)}`);
 sprawdz(await strona.isHidden("#okienko-wyciszenia"), "okienko nie znika po zastosowaniu");
 const napisPola = await strona.locator(".wyciszenie .wyciszenie-napis").first().textContent();
-sprawdz(/^30% · 5(,\d)? s$/.test(napisPola) && !/\p{Extended_Pictographic}/u.test(napisPola), `napis na żółtym polu: „${napisPola}”`);
+sprawdz(napisPola === "30%" && !/\p{Extended_Pictographic}/u.test(napisPola), `napis na żółtym polu: „${napisPola}”`);
 sprawdz((await strona.locator("#sciezki-dzwieku .sciezka").nth(1).locator(".wyciszenie").count()) === 0, "ściszenie jednej ścieżki widać też na drugiej");
 sprawdz(await strona.isVisible("#sekcja-wyciszen"), "w panelu nie ma listy ściszonych fragmentów");
 // Na żywo: w ściszonym fragmencie gra 30%, poza nim pełna głośność

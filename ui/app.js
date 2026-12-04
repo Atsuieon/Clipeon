@@ -1078,6 +1078,8 @@ function odswiezGlowice() {
   $("os-glowica").style.left = `${procent(t)}%`;
   for (const s of sciezkiGlosu) s.pole.querySelector(".fala-glowica").style.left = `${procent(t)}%`;
   $("czas").textContent = `${formatCzas(t)} / ${formatCzas(dlugosc)}`;
+  $("czas-teraz").textContent = formatCzas(t);
+  $("czas-calosc").textContent = formatCzas(dlugosc);
   odswiezWidocznoscRozmyc();
 }
 
@@ -1758,7 +1760,7 @@ function ulozWyciszenia() {
       el.title = `${nazwaSciezki(w.sciezka)}: ${Math.round(w.glosnosc * 100)}% od ${formatCzasDokladny(w.od)} do ${formatCzasDokladny(w.koniec)} — kliknij, żeby zmienić`;
       const napis = document.createElement("span");
       napis.className = "wyciszenie-napis";
-      napis.textContent = `${w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`} · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+      napis.textContent = (w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`);
       const x = document.createElement("button");
       x.type = "button";
       x.className = "wyciszenie-x";
@@ -1776,7 +1778,7 @@ function ulozWyciszenia() {
       const polozenie = () => {
         el.style.left = `${procent(w.od)}%`;
         el.style.width = `${procent(w.koniec - w.od)}%`;
-        napis.firstChild.textContent = `${w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`} · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+        napis.firstChild.textContent = (w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`);
         ustawGlosnoscNaZywo();
       };
       for (const strona of ["od", "koniec"]) {
