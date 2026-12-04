@@ -450,9 +450,11 @@ fn miejsce_dymka(app: &AppHandle) -> Option<crate::powiadomienie::Miejsce> {
 
 // ---------- Komendy dla okna ----------
 
+/// Asynchronicznie: zwykła komenda działa w wątku okna, a przy starcie rdzeń trzyma blokadę stanu,
+/// dopóki nie uruchomi nagrywania — okno stało wtedy zamrożone.
 #[tauri::command]
-fn stan(rdzen: State<'_, Rdzen>) -> Stan {
-    rdzen.stan()
+async fn stan(app: AppHandle) -> Result<Stan, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<Rdzen>().stan()).await.map_err(|e| e.to_string())
 }
 
 #[derive(Serialize)]
@@ -643,9 +645,13 @@ async fn wstrzymaj_skroty(app: AppHandle, wstrzymaj: bool) {
     let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Rdzen>().wstrzymaj_skroty(wstrzymaj)).await;
 }
 
+/// Asynchronicznie i bez głównej blokady rdzenia: klipy pojawiają się od razu po starcie,
+/// a nie dopiero wtedy, gdy nagrywanie się uruchomi.
 #[tauri::command]
-fn klipy(rdzen: State<'_, Rdzen>) -> Vec<klipy::Klip> {
-    klipy::lista(&rdzen.config().folder_klipow)
+async fn klipy(app: AppHandle) -> Result<Vec<klipy::Klip>, String> {
+    tauri::async_runtime::spawn_blocking(move || klipy::lista(&app.state::<Rdzen>().folder_klipow()))
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Miniatura dla okna: obrazek jako data URL (bez protokołu asset:, którego zakres dla folderu
@@ -660,7 +666,7 @@ struct MiniaturaOkna {
 
 #[tauri::command]
 async fn miniatura(app: AppHandle, sciezka: PathBuf) -> Result<MiniaturaOkna, String> {
-    let folder = app.state::<Rdzen>().config().folder_klipow;
+    let folder = app.state::<Rdzen>().folder_klipow();
     let klip = klipy::sprawdz_sciezke(&folder, &sciezka)?;
     tauri::async_runtime::spawn_blocking(move || {
         use base64::Engine as _;
