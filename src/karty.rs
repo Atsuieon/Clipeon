@@ -52,6 +52,7 @@ pub fn karty() -> &'static [Karta] {
     })
 }
 
+#[cfg(windows)]
 fn wykryj() -> Vec<Karta> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIDevice, IDXGIFactory1};
     use windows::core::Interface;
@@ -138,6 +139,7 @@ fn producent_z_id(id: u32) -> Producent {
 }
 
 /// Wyjście karty, do którego podłączony jest monitor o nazwie urządzenia (np. \\.\DISPLAY2).
+#[cfg(windows)]
 pub fn wyjscie_monitora(nazwa: &str) -> Option<Wyjscie> {
     use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, IDXGIOutput6};
@@ -166,6 +168,7 @@ pub fn wyjscie_monitora(nazwa: &str) -> Option<Wyjscie> {
 }
 
 /// Numer karty (kolejność DXGI) danego producenta; przy kilku — ta z największą pamięcią.
+#[cfg(windows)]
 pub fn indeks_karty(p: Producent) -> Option<u32> {
     use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
     let mut najlepsza: Option<(u32, u64)> = None;
@@ -183,4 +186,21 @@ pub fn indeks_karty(p: Producent) -> Option<u32> {
         }
     }
     najlepsza.map(|(i, _)| i)
+}
+
+// macOS: karta jest jedna (wbudowana w procesor Apple), a enkoder VideoToolbox sam ją wybiera —
+// DXGI nie ma, więc nie podajemy kart ani wyjść (drogi z teksturami na karcie są tylko na Windows).
+#[cfg(not(windows))]
+fn wykryj() -> Vec<Karta> {
+    Vec::new()
+}
+
+#[cfg(not(windows))]
+pub fn wyjscie_monitora(_nazwa: &str) -> Option<Wyjscie> {
+    None
+}
+
+#[cfg(not(windows))]
+pub fn indeks_karty(_p: Producent) -> Option<u32> {
+    None
 }

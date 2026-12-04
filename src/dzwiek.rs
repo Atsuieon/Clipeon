@@ -1,8 +1,10 @@
 // Krótkie dźwięki po zapisie klipu, po błędzie i przy ostrzeżeniu: syntezowane w pamięci (bez pliku WAV obok programu)
-// i odtwarzane asynchronicznie przez PlaySound.
+// i odtwarzane asynchronicznie przez PlaySound (na macOS przez systemowe `afplay`).
 // „Kropla” (zapis): szybkie „plum” w górę, czysty ton z wybrzmieniem i cichy odprysk wyżej.
 use std::sync::OnceLock;
+#[cfg(windows)]
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
+#[cfg(windows)]
 use windows::core::PCWSTR;
 
 const CZESTOTLIWOSC: u32 = 44_100;
@@ -109,10 +111,25 @@ fn zbuduj(tony: &[Ton], dlugosc: f32, mokry: f32, szczyt: f32) -> Vec<u8> {
 }
 
 /// Dźwięk musi żyć, dopóki gra (odtwarzanie asynchroniczne), więc jest statyczny.
+#[cfg(windows)]
 fn odtworz(wav: &'static [u8]) {
     unsafe {
         let _ = PlaySoundW(PCWSTR(wav.as_ptr() as *const u16), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
     }
+}
+
+/// macOS nie odtwarza WAV z pamięci bez dodatkowych bibliotek: zapisujemy go raz do folderu tymczasowego
+/// i odtwarzamy systemowym `afplay` w tle.
+#[cfg(not(windows))]
+fn odtworz(wav: &'static [u8]) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    wav.hash(&mut h);
+    let plik = std::env::temp_dir().join(format!("clipeon-{:x}.wav", h.finish()));
+    if !plik.is_file() && std::fs::write(&plik, wav).is_err() {
+        return;
+    }
+    let _ = std::process::Command::new("afplay").arg(&plik).spawn();
 }
 
 /// Dźwięk zapisu klipu: „Kropla”.

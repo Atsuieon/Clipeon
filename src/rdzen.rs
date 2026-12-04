@@ -240,10 +240,14 @@ pub struct Rdzen {
     /// Proces gry, której dźwięk idzie do ścieżki „Gra” (0 = gry nie widać); czytają go wątki dźwięku
     cel_dzwieku: audio::CelDzwieku,
     powiadom: Powiadom,
+    /// Kopia folderu klipów poza główną blokadą: lista klipów i miniatury nie czekają, aż rdzeń
+    /// skończy uruchamiać nagrywanie (wykrywanie enkoderów przy starcie trzyma blokadę 1–3 s)
+    folder: Arc<Mutex<std::path::PathBuf>>,
 }
 
 impl Rdzen {
     pub fn nowy(cfg: Config, powiadom: impl Fn(Zdarzenie) + Send + Sync + 'static) -> Self {
+        let folder = Arc::new(Mutex::new(cfg.folder_klipow.clone()));
         let w = Wnetrze {
             cfg,
             sesja: None,
@@ -279,7 +283,7 @@ impl Rdzen {
             gra_znikla_od: None,
             zachowane: None,
         };
-        Rdzen { w: Arc::new(Mutex::new(w)), cel_dzwieku: Default::default(), powiadom: Arc::new(powiadom) }
+        Rdzen { w: Arc::new(Mutex::new(w)), cel_dzwieku: Default::default(), powiadom: Arc::new(powiadom), folder }
     }
 
     /// Blokada stanu odporna na „zatrucie” (awarię innego wątku w trakcie blokady).
@@ -289,6 +293,11 @@ impl Rdzen {
 
     pub fn config(&self) -> Config {
         self.zamek().cfg.clone()
+    }
+
+    /// Folder klipów bez czekania na główną blokadę (zob. pole `folder`).
+    pub fn folder_klipow(&self) -> std::path::PathBuf {
+        self.folder.zablokuj().clone()
     }
 
     pub fn stan(&self) -> Stan {
@@ -798,6 +807,7 @@ impl Rdzen {
             w.seria_awarii = None;
             // Nowe ustawienia (długość bufora, dźwięk, jakość) = nowe bufory
             w.zachowane = None;
+            *self.folder.zablokuj() = cfg.folder_klipow.clone();
             w.cfg = cfg;
             w.bledy.remove("config");
         }
@@ -1602,7 +1612,7 @@ impl Rdzen {
             t.push('\n');
         };
         l(format!("Clipeon {}", crate::aktualizacje::WERSJA));
-        l(format!("Windows: {}", wersja_windows()));
+        l(format!("{}: {}", if cfg!(windows) { "Windows" } else { "System" }, wersja_windows()));
         l(format!("FFmpeg: {}", crate::ffmpeg::wersja()));
         l(format!(
             "Filtry przechwytywania: ddagrab {}, gfxcapture {}",
@@ -1804,6 +1814,7 @@ fn tak_nie(b: bool) -> &'static str {
 }
 
 /// Np. „Windows 11 24H2 (kompilacja 26100.2314)”.
+#[cfg(windows)]
 fn wersja_windows() -> String {
     let Ok(k) = windows_registry::LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") else {
         return "nieznana".into();
@@ -1814,6 +1825,12 @@ fn wersja_windows() -> String {
     // Windows 11 nadal przedstawia się w rejestrze jako „Windows 10” — rozróżniamy po kompilacji
     let nazwa = if kompilacja >= 22000 { "Windows 11" } else { "Windows 10" };
     format!("{nazwa} {wersja} (kompilacja {kompilacja}.{ubr})")
+}
+
+/// Np. „macOS 15.1 (24B83)”.
+#[cfg(not(windows))]
+fn wersja_windows() -> String {
+    crate::system::wersja_systemu()
 }
 
 /// Stały identyfikator monitora do zapisania w ustawieniach. Odłączony monitor: zostaje poprzedni

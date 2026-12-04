@@ -3,28 +3,40 @@
 // Procesy nagrywania (obraz, dźwięk) dostają wyższy priorytet i nie są dławione przez Windows 11,
 // a ich numery trafiają na listę, z której liczymy zużycie procesora do dziennika.
 use crate::Zablokuj;
+#[cfg(windows)]
 use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
 use std::process::{Child, Command};
 use std::sync::{Mutex, OnceLock};
 
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const ABOVE_NORMAL_PRIORITY_CLASS: u32 = 0x0000_8000;
 const BELOW_NORMAL_PRIORITY_CLASS: u32 = 0x0000_4000;
+/// Nazwa pliku programu ffmpeg w tym systemie.
+const PLIK: &str = if cfg!(windows) { "ffmpeg.exe" } else { "ffmpeg" };
 
 /// Ścieżka do ffmpeg.exe, ustalana raz.
 pub fn sciezka() -> &'static PathBuf {
     static SCIEZKA: OnceLock<PathBuf> = OnceLock::new();
     SCIEZKA.get_or_init(|| {
         if let Some(folder) = std::env::current_exe().ok().and_then(|p| p.parent().map(|p| p.to_path_buf())) {
-            for kandydat in [folder.join("ffmpeg").join("ffmpeg.exe"), folder.join("ffmpeg.exe")] {
+            // macOS: zasoby aplikacji leżą w Clipeon.app/Contents/Resources, obok folderu z programem
+            let zasoby_maca = folder.join("../Resources/ffmpeg").join(PLIK);
+            for kandydat in [folder.join("ffmpeg").join(PLIK), folder.join(PLIK), zasoby_maca] {
                 if kandydat.is_file() {
                     return kandydat;
                 }
             }
         }
         let Some(znaleziony) = std::env::var_os("PATH")
-            .and_then(|p| std::env::split_paths(&p).map(|d| d.join("ffmpeg.exe")).find(|p| p.is_file()))
+            .and_then(|p| std::env::split_paths(&p).map(|d| d.join(PLIK)).find(|p| p.is_file()))
+            // Aplikacja na macOS uruchomiona z Findera nie dostaje PATH z terminala: Homebrew sprawdzamy sami
+            .or_else(|| {
+                (!cfg!(windows))
+                    .then(|| ["/opt/homebrew/bin/ffmpeg", "/usr/local/bin/ffmpeg"].map(PathBuf::from).into_iter().find(|p| p.is_file()))
+                    .flatten()
+            })
         else {
             return PathBuf::from("ffmpeg");
         };
@@ -122,10 +134,18 @@ pub fn komenda_nagrywania() -> Command {
     komenda_z_flagami(ABOVE_NORMAL_PRIORITY_CLASS)
 }
 
+#[cfg(windows)]
 fn komenda_z_flagami(flagi: u32) -> Command {
     let mut cmd = Command::new(sciezka());
     cmd.creation_flags(CREATE_NO_WINDOW | flagi);
     cmd
+}
+
+/// macOS: bez okna konsoli z natury; priorytet przez `nice` nie jest potrzebny, bo system i tak
+/// rozdziela procesor sprawiedliwie (i nie dławi procesów w tle tak jak Windows 11).
+#[cfg(not(windows))]
+fn komenda_z_flagami(_flagi: u32) -> Command {
+    Command::new(sciezka())
 }
 
 /// Procesy nagrywania (numer procesu, opis) — do pomiaru zużycia procesora.
@@ -134,6 +154,7 @@ static PROCESY: Mutex<Vec<(u32, &'static str)>> = Mutex::new(Vec::new());
 /// Uruchamia ffmpeg nagrywania: wyłącza dławienie przez Windows i zapisuje proces na liście pomiarów.
 pub fn uruchom_nagrywanie(cmd: &mut Command, opis: &'static str) -> std::io::Result<Child> {
     let proces = cmd.spawn()?;
+    #[cfg(windows)]
     {
         use std::os::windows::io::AsRawHandle;
         bez_dlawienia(windows::Win32::Foundation::HANDLE(proces.as_raw_handle()));
@@ -153,6 +174,7 @@ pub fn procesy() -> Vec<(u32, &'static str)> {
 
 /// Windows 11 (EcoQoS) spowalnia procesy, których okno nie jest na wierzchu — czyli zawsze nas,
 /// gdy gramy. Wyłączamy to dla procesu; na starszym Windows wywołanie po prostu się nie udaje.
+#[cfg(windows)]
 pub fn bez_dlawienia(proces: windows::Win32::Foundation::HANDLE) {
     use windows::Win32::System::Threading::{
         PROCESS_POWER_THROTTLING_CURRENT_VERSION, PROCESS_POWER_THROTTLING_EXECUTION_SPEED,

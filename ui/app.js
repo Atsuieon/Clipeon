@@ -521,9 +521,34 @@ function pompujMiniatury() {
   }
 }
 
+// Ustawienia przy pierwszym wczytaniu listy: tylko do napisu przy pustej liście (skrót, długość bufora).
+// Komenda "ustawienia" czeka na wykrycie enkoderów (1–3 s po starcie Clipeona), więc lista na nią
+// nie czeka — dawniej klipy pojawiały się dopiero po tych paru sekundach (zgłoszenie brosky’ego 2026-12-04).
+let cfgDlaListy = null;
+function wczytajCfgDlaListy() {
+  if (cfg) return;
+  cfgDlaListy ||= invoke("ustawienia")
+    .then((u) => {
+      if (!cfg) cfg = u.cfg;
+      opiszPustaListe();
+    })
+    .catch(() => {})
+    .finally(() => (cfgDlaListy = null));
+}
+
+function opiszPustaListe() {
+  if (!cfg) return;
+  const filmy = biblioteka === "filmy";
+  $("pusto-tekst").textContent = !filmy
+    ? `Naciśnij ${cfg.skrot} w grze, aby zapisać ostatnie ${cfg.bufor_sekundy} s.`
+    : cfg.skrot_filmu
+      ? `Naciśnij ${cfg.skrot_filmu} albo kliknij „Nagraj film”, aby nagrywać bez przerwy. Ten sam skrót kończy nagranie.`
+      : "Kliknij „Nagraj film”, aby nagrywać bez przerwy, aż klikniesz jeszcze raz.";
+}
+
 async function wczytajKlipy() {
-  const [wszystkie, u] = await Promise.all([invoke("klipy"), cfg ? Promise.resolve(null) : invoke("ustawienia")]);
-  if (u) cfg = u.cfg;
+  wczytajCfgDlaListy();
+  const wszystkie = await invoke("klipy");
   // Zakładka Filmy pokazuje długie nagrania, Klipy — całą resztę
   const filmy = biblioteka === "filmy";
   const klipy = wszystkie.filter((k) => !!k.film === filmy);
@@ -543,11 +568,8 @@ async function wczytajKlipy() {
     ? `${klipy.length} ${odmiana(klipy.length)} · ${formatMB(suma)}`
     : "";
   $("pusto").hidden = klipy.length > 0;
-  $("pusto-tekst").textContent = !filmy
-    ? `Naciśnij ${cfg.skrot} w grze, aby zapisać ostatnie ${cfg.bufor_sekundy} s.`
-    : cfg.skrot_filmu
-      ? `Naciśnij ${cfg.skrot_filmu} albo kliknij „Nagraj film”, aby nagrywać bez przerwy. Ten sam skrót kończy nagranie.`
-      : "Kliknij „Nagraj film”, aby nagrywać bez przerwy, aż klikniesz jeszcze raz.";
+  if (cfg) opiszPustaListe();
+  else $("pusto-tekst").textContent = "";
 
   for (const klip of klipy) {
     // Nowa sekcja daty (klipy są posortowane od najnowszego)
@@ -900,6 +922,7 @@ function odtworz(klip) {
   if (eksportTrwa && odtwarzany) return dymek("Poczekaj, aż skończy się zapisywanie");
   zapamietajEdycje(); // zmiany poprzednio otwartego klipu
   zamknijOkienkoWyciszenia();
+  kreskaWyciszenia = null;
   odtwarzany = klip;
   // Tytuł edytora jak napis na kafelku: gra (albo „Pulpit · program”), a bez niej data
   const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
@@ -1055,6 +1078,8 @@ function odswiezGlowice() {
   $("os-glowica").style.left = `${procent(t)}%`;
   for (const s of sciezkiGlosu) s.pole.querySelector(".fala-glowica").style.left = `${procent(t)}%`;
   $("czas").textContent = `${formatCzas(t)} / ${formatCzas(dlugosc)}`;
+  $("czas-teraz").textContent = formatCzas(t);
+  $("czas-calosc").textContent = formatCzas(dlugosc);
   odswiezWidocznoscRozmyc();
 }
 
@@ -1321,7 +1346,7 @@ async function przygotujGlosnosc(klip) {
     s.el.className = "sciezka";
     s.el.innerHTML =
       `<div class="sciezka-opis"><span>${nazwa}</span><button type="button" class="wycisz"></button></div>` +
-      `<div class="fala" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-label="Głośność: ${nazwa} (przeciągnij w górę lub w dół, strzałki ↑ ↓)">` +
+      `<div class="fala" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-label="Głośność: ${nazwa} (przeciągnij w górę lub w dół, strzałki ↑ ↓)" title="Wyciszenie kawałka: kliknij początek i koniec albo przeciągnij w bok">` +
       `<canvas></canvas><div class="fala-poza"></div><div class="fala-poza"></div><div class="fala-glowica"></div>` +
       `<div class="fala-linia"><span class="fala-procent"></span></div></div><div></div>`;
     s.pole = s.el.querySelector(".fala");
@@ -1463,20 +1488,38 @@ function podepnijFale(s) {
       pole.removeEventListener("pointerup", koniec);
       pole.removeEventListener("pointercancel", koniec);
       if (ciagnie === "fragment") {
+        // Przeciągnięcie w bok od razu wycisza zaznaczony kawałek (bez okienka; kliknięcie w żółte pole
+        // otwiera suwak, gdy ma być tylko ciszej)
         const [od, doo] = [Number(zaznaczenie.dataset.od), Number(zaznaczenie.dataset.koniec)];
-        if (k.type !== "pointerup" || !(doo - od >= 0.1)) return zaznaczenie.remove();
-        return otworzOkienkoWyciszenia({ sciezka: sciezkiGlosu.indexOf(s), od, koniec: doo, indeks: null }, zaznaczenie);
+        zaznaczenie.remove();
+        if (k.type === "pointerup" && doo - od >= 0.1) dodajWyciszenie(sciezkiGlosu.indexOf(s), od, doo);
+        return;
       }
       if (ciagnie || k.type !== "pointerup" || !dlugosc) return;
       const t = czasX(k.clientX);
       $("wideo").currentTime = Math.min(Math.max(t, zakres.start), Math.max(zakres.koniec - 0.05, zakres.start));
       odswiezGlowice();
+      // Kliknięcie stawia żółtą kreskę (początek), drugie kliknięcie na tej samej ścieżce — koniec
+      kliknijWyciszenie(sciezkiGlosu.indexOf(s), t);
     };
     pole.addEventListener("pointermove", ruch);
     pole.addEventListener("pointerup", koniec);
     pole.addEventListener("pointercancel", koniec);
   });
-  pole.addEventListener("dblclick", () => ustawGlosnosc(s, 1));
+  pole.addEventListener("dblclick", () => {
+    usunKreskeWyciszenia(); // dwuklik to powrót do 100%, nie początek wyciszenia
+    ustawGlosnosc(s, 1);
+  });
+  // Prawy przycisk przy żółtej kresce (przypadkowe kliknięcie): menu z „Usuń”
+  pole.addEventListener("contextmenu", (e) => {
+    const k = kreskaWyciszenia;
+    if (!k || sciezkiGlosu[k.sciezka] !== s) return;
+    const r = pole.getBoundingClientRect();
+    if (Math.abs(e.clientX - (r.left + (procent(k.t) / 100) * r.width)) > 8) return;
+    e.preventDefault();
+    e.stopPropagation();
+    otworzMenu(e.clientX, e.clientY, [["kosz", "Usuń", usunKreskeWyciszenia]]);
+  });
   pole.addEventListener("keydown", (e) => {
     if (e.key === "ArrowUp") ustawGlosnosc(s, s.glosnosc + 0.05);
     else if (e.key === "ArrowDown") ustawGlosnosc(s, s.glosnosc - 0.05);
@@ -1557,6 +1600,7 @@ $("cofnij-edycje").addEventListener("click", () => {
   kadr = null;
   kadrowanie = false;
   wyciszenia = [];
+  kreskaWyciszenia = null;
   rozmycia = [];
   rozmywanie = false;
   wybraneRozmycie = -1;
@@ -1716,7 +1760,7 @@ function ulozWyciszenia() {
       el.title = `${nazwaSciezki(w.sciezka)}: ${Math.round(w.glosnosc * 100)}% od ${formatCzasDokladny(w.od)} do ${formatCzasDokladny(w.koniec)} — kliknij, żeby zmienić`;
       const napis = document.createElement("span");
       napis.className = "wyciszenie-napis";
-      napis.textContent = `${Math.round(w.glosnosc * 100)}% · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+      napis.textContent = (w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`);
       const x = document.createElement("button");
       x.type = "button";
       x.className = "wyciszenie-x";
@@ -1734,7 +1778,7 @@ function ulozWyciszenia() {
       const polozenie = () => {
         el.style.left = `${procent(w.od)}%`;
         el.style.width = `${procent(w.koniec - w.od)}%`;
-        napis.firstChild.textContent = `${Math.round(w.glosnosc * 100)}% · ${sekundy(w.koniec - w.od).replace(/,0$/, "")} s`;
+        napis.firstChild.textContent = (w.glosnosc === 0 ? "Cisza" : `${Math.round(w.glosnosc * 100)}%`);
         ustawGlosnoscNaZywo();
       };
       for (const strona of ["od", "koniec"]) {
@@ -1744,6 +1788,11 @@ function ulozWyciszenia() {
         el.append(u);
       }
       el.addEventListener("pointerdown", (e) => e.stopPropagation());
+      el.addEventListener("contextmenu", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        otworzMenu(e.clientX, e.clientY, [["kosz", "Usuń", () => usunWyciszenie(n)]]);
+      });
       el.addEventListener("click", (e) => {
         if (e.target.closest(".ucho, .wyciszenie-x")) return;
         otworzOkienkoWyciszenia({ sciezka: w.sciezka, od: w.od, koniec: w.koniec, indeks: n }, el);
@@ -1751,6 +1800,7 @@ function ulozWyciszenia() {
       s.pole.insertBefore(el, s.pole.querySelector(".fala-glowica"));
     });
   });
+  ulozKreskeWyciszenia();
   if (bezDzwieku) return;
   for (const w of wyciszenia) {
     const k = document.createElement("div");
@@ -1759,6 +1809,55 @@ function ulozWyciszenia() {
     k.style.width = `${procent(w.koniec - w.od)}%`;
     $("os").append(k);
   }
+}
+
+// ---------- Wyciszanie kawałka: klik — klik albo przeciągnięcie (1.6.0) ----------
+// Pierwsze kliknięcie w wykres ścieżki stawia żółtą kreskę, drugie na tej samej ścieżce tworzy wyciszony
+// kawałek między nimi. Przypadkową kreskę usuwa prawy przycisk („Usuń”) albo Esc. Wyciszeń może być kilka;
+// zachodzące na siebie wyciszenia tej samej ścieżki łączą się w jedno.
+let kreskaWyciszenia = null; // { sciezka (numer w sciezkiGlosu), t (s klipu) }
+
+function kliknijWyciszenie(i, t) {
+  if (i < 0 || animacja()) return;
+  const k = kreskaWyciszenia;
+  if (k && k.sciezka === i && Math.abs(t - k.t) >= 0.1) {
+    kreskaWyciszenia = null;
+    dodajWyciszenie(i, Math.min(k.t, t), Math.max(k.t, t));
+  } else {
+    kreskaWyciszenia = { sciezka: i, t };
+    ulozKreskeWyciszenia();
+  }
+}
+
+function usunKreskeWyciszenia() {
+  kreskaWyciszenia = null;
+  ulozKreskeWyciszenia();
+}
+
+function dodajWyciszenie(i, od, koniec) {
+  const w = { sciezka: i, od: Math.max(od, 0), koniec: Math.min(koniec, dlugosc), glosnosc: 0 };
+  for (let n = wyciszenia.length - 1; n >= 0; n--) {
+    const z = wyciszenia[n];
+    if (z.sciezka !== i || z.glosnosc !== 0 || z.koniec < w.od || z.od > w.koniec) continue;
+    w.od = Math.min(w.od, z.od);
+    w.koniec = Math.max(w.koniec, z.koniec);
+    wyciszenia.splice(n, 1);
+  }
+  wyciszenia.push(w);
+  kreskaWyciszenia = null;
+  zamknijOkienkoWyciszenia();
+  odswiezEdytor();
+}
+
+function ulozKreskeWyciszenia() {
+  for (const el of document.querySelectorAll(".kreska-wyciszenia")) el.remove();
+  const k = kreskaWyciszenia;
+  const s = k && sciezkiGlosu[k.sciezka];
+  if (!s || animacja()) return;
+  const el = document.createElement("div");
+  el.className = "kreska-wyciszenia";
+  el.style.left = `${procent(k.t)}%`;
+  s.pole.insertBefore(el, s.pole.querySelector(".fala-glowica"));
 }
 
 // Przeciąganie brzegu fragmentu (ściszenia albo rozmycia) wzdłuż `pole` (cała szerokość = cały klip)
@@ -2895,6 +2994,10 @@ document.addEventListener("keydown", (e) => {
   }
   if (e.key === "Escape" && !$("okienko-wyciszenia").hidden) {
     zamknijOkienkoWyciszenia();
+    return;
+  }
+  if (e.key === "Escape" && kreskaWyciszenia && !$("odtwarzacz").hidden) {
+    usunKreskeWyciszenia();
     return;
   }
   if (e.key === "Escape" && !$("odtwarzacz").hidden && !wPelnym() && (rozmywanie || wybraneRozmycie >= 0)) {

@@ -1,5 +1,19 @@
 # Zmiany
 
+## 1.6.0
+
+- **Clipeon na Maca** (macOS 13 Ventura i nowszy, procesory Apple i Intel). Nagrywa w tle tak jak na Windows i ma to samo okno: bibliotekę klipów, edytor, filmy i ustawienia.
+  - Obraz: ScreenCaptureKit (bez żółtej ramki), kodowanie sprzętowe Maca (VideoToolbox, H.264 albo HEVC). Ekrany Retina nagrywają się w najwyżej 1440 px wysokości.
+  - Dźwięk: komputer (bez samego Clipeona), osobno gra i „Discord i reszta”, mikrofon. Komenda głosowa działa tak samo.
+  - Skróty ⌥F10 (klip), ⌥F9 (film) i ⌥F8 (znacznik) działają nad grą. Na laptopach klawisze F wciska się z klawiszem fn.
+  - Dymek „Klip zapisany” z kadrem w prawym górnym rogu, także nad grą na pełnym ekranie. Rozpoznawanie gry na wierzchu, jej nazwa i ikona w bibliotece, „Nagrywaj tylko grę”.
+  - Przy pierwszym starcie macOS pyta o zgodę na nagrywanie ekranu (i mikrofonu, gdy jest włączony). Wersja na Maca nie ma podpisu Apple, więc po każdej aktualizacji macOS może zapytać o zgodę jeszcze raz.
+  - Plik `.dmg` jest w każdym wydaniu obok instalatora dla Windows (z FFmpeg na licencji LGPL w środku), a aktualizacje przychodzą same, jak na Windows.
+- **Edytor (Windows i Mac):** przycisk odtwarzania stoi teraz na środku paska pod obrazem, prędkość i narzędzia po prawej, a czas jest przy osi: aktualny po lewej stronie, długość klipu po prawej (jak w Spotify). W podglądzie na pełnym ekranie przycisk pełnego ekranu jest na samym końcu po prawej, za osią czasu.
+- **Wyciszanie kawałka dźwięku od nowa:** kliknij w wykres ścieżki (np. Mikrofon) w miejscu, gdzie ma się zacząć cisza — pojawi się żółta kreska — i kliknij drugi raz tam, gdzie ma się skończyć. Albo po prostu przeciągnij w bok od lewej do prawej. Wyciszenie powstaje od razu, bez okienka, jako żółte pole z napisem „Cisza” (nad białą linią głośności); wyciszeń może być kilka, a zachodzące na siebie łączą się w jedno. Przypadkową kreskę albo wyciszenie usuwa prawy przycisk → „Usuń” (kreskę także Esc). Kliknięcie w żółte pole dalej pozwala zostawić np. 30% zamiast ciszy.
+- **Klipy pojawiają się od razu po uruchomieniu Clipeona.** Lista nie czeka już, aż Clipeon sprawdzi karty graficzne i uruchomi nagrywanie (to trwało 2–4 s), a okno nie zamarza w tym czasie.
+- Na Windows poza edytorem bez zmian w działaniu: kod Clipeona jest tylko podzielony na część wspólną oraz części dla Windows i macOS (`src/macos/`).
+
 ## 1.5.9
 
 - Prawy przycisk na rozmyciu (na obrazie albo na jego pasku pod osią) otwiera menu z „Usuń”.

@@ -544,6 +544,9 @@
             <div class="os-tlo"></div>
             <div class="os-zakres" id="os-zakres"></div>
             <div class="os-glowica" id="os-glowica"></div>
+            <!-- Edytor (1.6.0): czas przy początku i końcu osi, jak w Spotify (w pełnym ekranie zostaje #czas) -->
+            <span class="os-czas teraz" id="czas-teraz"></span>
+            <span class="os-czas calosc" id="czas-calosc"></span>
             <div class="uchwyt" id="uchwyt-start" role="slider" tabindex="0" aria-label="Początek klipu (strzałki przesuwają)"><span class="uchwyt-czas" id="czas-start"></span></div>
             <div class="uchwyt" id="uchwyt-koniec" role="slider" tabindex="0" aria-label="Koniec klipu (strzałki przesuwają)"><span class="uchwyt-czas" id="czas-koniec"></span></div>
           </div>
@@ -570,7 +573,7 @@
           <section class="sekcja-panelu" id="sekcja-wyciszen" hidden>
             <h4>Ściszone fragmenty</h4>
             <div class="lista-panelu" id="lista-wyciszen"></div>
-            <p class="pomoc">Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność.</p>
+            <p class="pomoc">Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność. Prawy przycisk: usuń.</p>
           </section>
           <section class="sekcja-panelu" id="sekcja-rozmyc" hidden>
             <h4>Rozmycia</h4>
@@ -630,6 +633,7 @@
   <div class="dymek" id="dymek" role="status" hidden></div>
 
   <script src="en.js"></script>
+  <script src="system.js"></script>
   <script src="jezyk.js"></script>
   <script src="tlo.js"></script>
   <script src="napis.js"></script>

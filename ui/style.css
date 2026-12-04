@@ -1077,7 +1077,7 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
    sekcje wyborów (przewijane, gdy się nie mieszczą) i „Zapisz” na stałe na dole. */
 #odtwarzacz { padding: 0; place-items: stretch; background: #030303; }
 .okno-odtwarzacza:not(.pelny) {
-  --panel: 300px; --opis-sciezki: 112px;
+  --panel: 300px; --opis-sciezki: 132px;
   width: 100%; height: 100%; max-height: none; border: 0; border-radius: 0; overflow: hidden;
   display: grid; grid-template-columns: minmax(0, 1fr) var(--panel); background: #050505;
 }
@@ -1120,7 +1120,17 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .predkosci .segment { padding: 5px 11px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
 #rozmyj[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; }
 .okno-odtwarzacza:not(.pelny) .sterowanie .os { order: 10; flex: 1 1 100%; margin: 6px 0 0 var(--opis-sciezki); }
+/* Edytor: czas po lewej, odtwarzanie na środku, prędkość i narzędzia po prawej (siatka zamiast flexa,
+   żeby przycisk stał dokładnie na środku niezależnie od szerokości boków) */
+.okno-odtwarzacza:not(.pelny) .sterowanie { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: 12px; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .graj { grid-column: 2; grid-row: 1; width: 44px; height: 44px; padding: 0; justify-content: center; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .graj svg.ikona { width: 18px; height: 18px; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .czas { grid-column: 1; grid-row: 1; justify-self: start; }
+.okno-odtwarzacza:not(.pelny) .sterowanie-prawo { grid-column: 3; grid-row: 1; justify-self: end; margin-left: 0; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .os { grid-column: 1 / -1; grid-row: 2; }
 .okno-odtwarzacza.pelny .sterowanie-prawo .predkosci, .okno-odtwarzacza.pelny #rozmyj { display: none; }
+/* W pełnym ekranie oś stoi w środku, a przycisk pełnego ekranu na samym końcu po prawej (jak w odtwarzaczach filmów) */
+.okno-odtwarzacza.pelny .sterowanie-prawo { order: 20; margin-left: 0; }
 /* Czas nad uchwytami przycinania (gdy klip jest przycięty) */
 .uchwyt-czas {
   display: none; position: absolute; bottom: calc(100% + 5px); left: 50%; transform: translateX(-50%);
@@ -1162,7 +1172,7 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .ucho.lewe { left: -5px; }
 .ucho.prawe { right: -5px; }
 
-/* Ściszony fragment na ścieżce: żółte pole w ukośne paski z napisem „30% · 5 s” i ✕ */
+/* Ściszony fragment na ścieżce: żółte pole w ukośne paski z napisem „Cisza” albo „30%” i ✕ */
 .wyciszenie {
   position: absolute; top: 0; bottom: 0; z-index: 1; cursor: pointer; touch-action: none;
   border-left: 2px solid var(--zolty-sciszenia); border-right: 2px solid var(--zolty-sciszenia);
@@ -1178,9 +1188,11 @@ body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: cal
 .wyciszenie-x:hover { background: rgba(0, 0, 0, 0.15); }
 .wyciszenie-x svg.ikona { width: 11px; height: 11px; }
 .fala-zaznaczenie { position: absolute; top: 0; bottom: 0; z-index: 1; background: rgba(255, 255, 255, 0.16); border-left: 2px solid #fff; border-right: 2px solid #fff; pointer-events: none; }
-/* Linia głośności i procent nad polami ściszeń */
+/* 1.6.0: żółte pole wyciszenia leży nad białą linią głośności (brosky: linia przecinała napis „Cisza”),
+   a nad nim jest tylko głowica odtwarzania */
 .studio-lewa .fala-linia { z-index: 2; }
-.studio-lewa .fala-glowica { z-index: 2; }
+.studio-lewa .wyciszenie { z-index: 3; }
+.studio-lewa .fala-glowica { z-index: 4; }
 
 /* Okienko ściszania: suwak 0–100%, „Zastosuj” i „Na wszystkich ścieżkach” */
 .okienko-wyciszenia {
@@ -1313,3 +1325,19 @@ kbd { font: inherit; font-size: 11px; opacity: 0.55; margin-left: 4px; }
 .po-zapisie-wroc { position: absolute; top: 14px; right: 14px; height: 34px; padding: 0 14px; border-radius: 999px; font-size: 13px; }
 /* Obraz pod spodem i tak jest zasłonięty — chowamy go (warstwa wideo pod zaokrągloną sceną zostawiała jasne rogi) */
 .scena:has(> .po-zapisie:not([hidden])) video { visibility: hidden; }
+
+/* Wyciszanie klik — klik (1.6.0): żółta kreska po pierwszym kliknięciu w wykres (prawy przycisk przy niej = „Usuń”) */
+.kreska-wyciszenia { position: absolute; top: 0; bottom: 0; width: 3px; margin-left: -1px; border-radius: 2px; background: var(--zolty-sciszenia); z-index: 2; pointer-events: none; }
+
+/* Czas przy osi (1.6.0, wariant „Czas 3”): aktualny po lewej stronie osi, długość klipu po prawej.
+   Oś (a z nią skala, ścieżki i paski rozmyć, które biorą jej szerokość) kończy się wcześniej o miejsce na czas. */
+.os-czas { display: none; }
+.okno-odtwarzacza:not(.pelny) .sterowanie > .czas { display: none; }
+.okno-odtwarzacza:not(.pelny) .sterowanie .os { margin-right: 56px; }
+.okno-odtwarzacza:not(.pelny) .os-czas {
+  display: block; position: absolute; top: 18px; transform: translateY(-50%); pointer-events: none;
+  font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.okno-odtwarzacza:not(.pelny) .os-czas.teraz { right: calc(100% + 18px); color: #fff; }
+.okno-odtwarzacza:not(.pelny) .os-czas.calosc { left: calc(100% + 18px); color: var(--pomoc); }
+

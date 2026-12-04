@@ -1,43 +1,95 @@
 // Pomiar zużycia procesora: Clipeon i jego procesy ffmpeg. Wynik co minutę trafia do dziennika,
 // żeby było widać, ile kosztuje nagrywanie i czy zmiany coś dały.
-use windows::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
-use windows::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
-};
+pub use system::{czas_cpu, czas_cpu_wlasny, zyje};
 
-fn sto_ns(f: FILETIME) -> u64 {
-    ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
-}
+#[cfg(windows)]
+mod system {
+    use windows::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
+    use windows::Win32::System::Threading::{
+        GetCurrentProcess, GetExitCodeProcess, GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+    };
 
-fn czas_uchwytu(uchwyt: windows::Win32::Foundation::HANDLE) -> Option<u64> {
-    let (mut a, mut b, mut jadro, mut uzytk) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
-    unsafe { GetProcessTimes(uchwyt, &mut a, &mut b, &mut jadro, &mut uzytk).ok()? };
-    Some(sto_ns(jadro) + sto_ns(uzytk))
-}
+    fn sto_ns(f: FILETIME) -> u64 {
+        ((f.dwHighDateTime as u64) << 32) | f.dwLowDateTime as u64
+    }
 
-/// Łączny czas procesora (jednostki 100 ns) procesu o danym numerze; None = procesu już nie ma.
-pub fn czas_cpu(pid: u32) -> Option<u64> {
-    unsafe {
-        let uchwyt = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let wynik = czas_uchwytu(uchwyt);
-        let _ = CloseHandle(uchwyt);
-        wynik
+    fn czas_uchwytu(uchwyt: windows::Win32::Foundation::HANDLE) -> Option<u64> {
+        let (mut a, mut b, mut jadro, mut uzytk) = (FILETIME::default(), FILETIME::default(), FILETIME::default(), FILETIME::default());
+        unsafe { GetProcessTimes(uchwyt, &mut a, &mut b, &mut jadro, &mut uzytk).ok()? };
+        Some(sto_ns(jadro) + sto_ns(uzytk))
+    }
+
+    /// Łączny czas procesora (jednostki 100 ns) procesu o danym numerze; None = procesu już nie ma.
+    pub fn czas_cpu(pid: u32) -> Option<u64> {
+        unsafe {
+            let uchwyt = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+            let wynik = czas_uchwytu(uchwyt);
+            let _ = CloseHandle(uchwyt);
+            wynik
+        }
+    }
+
+    /// Czas procesora bieżącego procesu (Clipeon).
+    pub fn czas_cpu_wlasny() -> u64 {
+        czas_uchwytu(unsafe { GetCurrentProcess() }).unwrap_or(0)
+    }
+
+    /// Czy proces jeszcze działa.
+    pub fn zyje(pid: u32) -> bool {
+        unsafe {
+            let Ok(uchwyt) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
+            let mut kod = 0u32;
+            let ok = GetExitCodeProcess(uchwyt, &mut kod).is_ok();
+            let _ = CloseHandle(uchwyt);
+            ok && kod == STILL_ACTIVE.0 as u32
+        }
     }
 }
 
-/// Czas procesora bieżącego procesu (Clipeon).
-pub fn czas_cpu_wlasny() -> u64 {
-    czas_uchwytu(unsafe { GetCurrentProcess() }).unwrap_or(0)
-}
+/// macOS: czas procesora z `ps` (bez dodatkowych bibliotek; pomiar jest raz na minutę), życie procesu z `kill -0`.
+#[cfg(not(windows))]
+mod system {
+    /// Czas procesora z `ps -o time=` („1:02.34” albo „1-02:03:04”) w jednostkach 100 ns.
+    fn czas_z_ps(tekst: &str) -> Option<u64> {
+        let t = tekst.trim();
+        let (dni, reszta) = match t.split_once('-') {
+            Some((d, r)) => (d.parse::<f64>().ok()?, r),
+            None => (0.0, t),
+        };
+        let mut sekundy = 0.0;
+        for czesc in reszta.split(':') {
+            sekundy = sekundy * 60.0 + czesc.parse::<f64>().ok()?;
+        }
+        Some(((dni * 86_400.0 + sekundy) * 10_000_000.0) as u64)
+    }
 
-/// Czy proces jeszcze działa.
-pub fn zyje(pid: u32) -> bool {
-    unsafe {
-        let Ok(uchwyt) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return false };
-        let mut kod = 0u32;
-        let ok = GetExitCodeProcess(uchwyt, &mut kod).is_ok();
-        let _ = CloseHandle(uchwyt);
-        ok && kod == STILL_ACTIVE.0 as u32
+    /// Łączny czas procesora (jednostki 100 ns) procesu o danym numerze; None = procesu już nie ma.
+    pub fn czas_cpu(pid: u32) -> Option<u64> {
+        let wynik = std::process::Command::new("ps").args(["-o", "time=", "-p", &pid.to_string()]).output().ok()?;
+        czas_z_ps(&String::from_utf8_lossy(&wynik.stdout))
+    }
+
+    /// Czas procesora bieżącego procesu (Clipeon).
+    pub fn czas_cpu_wlasny() -> u64 {
+        czas_cpu(std::process::id()).unwrap_or(0)
+    }
+
+    /// Czy proces jeszcze działa.
+    pub fn zyje(pid: u32) -> bool {
+        std::process::Command::new("kill")
+            .args(["-0", &pid.to_string()])
+            .stderr(std::process::Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn czas_z_ps_rozumie_formaty() {
+        assert_eq!(czas_z_ps("0:01.50"), Some(15_000_000));
+        assert_eq!(czas_z_ps(" 1:00:00 \n"), Some(36_000_000_000));
+        assert_eq!(czas_z_ps("1-00:00:00"), Some(864_000_000_000));
+        assert_eq!(czas_z_ps(""), None);
     }
 }
 

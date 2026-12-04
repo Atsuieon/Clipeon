@@ -1,4 +1,6 @@
-# Wydanie: po wypchnięciu tagu v* (np. v1.0.0) budujemy instalator z FFmpeg (LGPL) i dołączamy go do Release.
+# Wydanie: po wypchnięciu tagu v* (np. v1.0.0) budujemy instalator dla Windows i aplikację dla Maca, oba
+# z FFmpeg (LGPL), i dołączamy je do Release razem z latest.json dla automatycznych aktualizacji.
+# Mac jest dodatkiem: gdy jego budowanie się nie uda, wydanie dla Windows i tak wychodzi (bez Maca).
 name: Wydanie
 
 on:
@@ -70,46 +72,149 @@ jobs:
           if (Select-String -Path tauri.conf.json -Pattern 'WSTAW-KLUCZ-PUBLICZNY' -Quiet) { throw "W tauri.conf.json brakuje klucza publicznego aktualizacji (plugins.updater.pubkey)" }
           npx --yes @tauri-apps/cli@2 build --config instalator/tauri.ffmpeg.json
 
-      - name: latest.json dla automatycznych aktualizacji
+      - name: Pliki do wydania
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force wydanie | Out-Null
           $instalator = Get-ChildItem target/release/bundle/nsis -Filter *-setup.exe | Select-Object -First 1
-          $podpis = Get-Content "$($instalator.FullName).sig" -Raw
-          $wersja = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
-          $url = "https://github.com/${{ github.repository }}/releases/download/v$wersja/$($instalator.Name)"
-          $platforma = @{ signature = $podpis.Trim(); url = $url }
-          @{
-            version   = $wersja
-            notes     = "Clipeon $wersja"
-            pub_date  = (Get-Date).ToUniversalTime().ToString("yyyy-MM-ddTHH:mm:ssZ")
-            platforms = @{ "windows-x86_64" = $platforma; "windows-x86_64-nsis" = $platforma }
-          } | ConvertTo-Json -Depth 4 | Out-File -Encoding utf8NoBOM target/release/bundle/nsis/latest.json
-          Get-Content target/release/bundle/nsis/latest.json
+          Copy-Item $instalator.FullName wydanie/
+          Copy-Item "$($instalator.FullName).sig" wydanie/
+          Copy-Item zasoby/ffmpeg/WERSJA.txt wydanie/ffmpeg-windows.txt
 
-      - name: Opis wydania
-        shell: pwsh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: wydanie/
+          if-no-files-found: error
+
+  # Mac: FFmpeg (LGPL) budowany ze źródeł dla obu procesorów (Apple i Intel) i sklejony w jeden plik,
+  # aplikacja universal z podpisem „ad hoc” (bez konta Apple Developer) jako .dmg i paczka aktualizacji.
+  macos:
+    runs-on: macos-15-intel
+    continue-on-error: true
+    env:
+      FFMPEG_GALAZ: release/8.1
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - uses: actions/cache@v4
+        id: ffmpeg-cache
+        with:
+          path: zasoby-mac
+          key: ffmpeg-mac-${{ env.FFMPEG_GALAZ }}-v1
+
+      - name: FFmpeg (LGPL) dla Maca
+        if: steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        run: bash instalator/ffmpeg-mac.sh zasoby-mac
+
+      - name: Sprawdzenie FFmpeg
         run: |
-          $ffmpeg = Get-Content zasoby/ffmpeg/WERSJA.txt -TotalCount 1
+          set -euo pipefail
+          mkdir -p zasoby/ffmpeg
+          cp zasoby-mac/ffmpeg zasoby-mac/LICENSE.txt zasoby-mac/WERSJA.txt zasoby/ffmpeg/
+          chmod +x zasoby/ffmpeg/ffmpeg
+          lipo -info zasoby/ffmpeg/ffmpeg
+          lipo -info zasoby/ffmpeg/ffmpeg | grep -q arm64
+          lipo -info zasoby/ffmpeg/ffmpeg | grep -q x86_64
+          if grep -q -- '--enable-gpl' zasoby/ffmpeg/WERSJA.txt; then echo "To nie jest build LGPL"; exit 1; fi
+          enk=$(zasoby/ffmpeg/ffmpeg -hide_banner -encoders)
+          for e in h264_videotoolbox hevc_videotoolbox aac; do echo "$enk" | grep -q " $e " || { echo "Brak enkodera $e"; exit 1; }; done
+          zasoby/ffmpeg/ffmpeg -hide_banner -devices 2>&1 | grep -q avfoundation || { echo "Brak urządzenia avfoundation"; exit 1; }
+          # Próbne kodowanie tak jak przy nagrywaniu: surowe BGRA z potoku, VideoToolbox, ADTS z AAC
+          zasoby/ffmpeg/ffmpeg -hide_banner -loglevel error -f lavfi -i color=black:s=1280x720:r=30 -frames:v 30 \
+            -pix_fmt nv12 -c:v h264_videotoolbox -realtime 1 -allow_sw 1 -b:v 8M -f h264 -y /tmp/proba.h264
+          zasoby/ffmpeg/ffmpeg -hide_banner -loglevel error -f lavfi -i sine=d=1 -c:a aac -f adts -y /tmp/proba.aac
+          ls -l /tmp/proba.h264 /tmp/proba.aac
+          head -1 zasoby/ffmpeg/WERSJA.txt
+
+      - name: Aplikacja
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          set -euo pipefail
+          if [ -z "$TAURI_SIGNING_PRIVATE_KEY" ]; then echo "Brak sekretu TAURI_SIGNING_PRIVATE_KEY"; exit 1; fi
+          npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app,dmg \
+            --config instalator/tauri.ffmpeg.json \
+            --config '{"bundle":{"macOS":{"signingIdentity":"-","minimumSystemVersion":"13.0"}}}'
+
+      - name: Pliki do wydania
+        run: |
+          set -euo pipefail
+          wersja=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          b=target/universal-apple-darwin/release/bundle
+          mkdir -p wydanie
+          cp "$b/macos/Clipeon.app.tar.gz" "wydanie/Clipeon_${wersja}_mac.app.tar.gz"
+          cp "$b/macos/Clipeon.app.tar.gz.sig" "wydanie/Clipeon_${wersja}_mac.app.tar.gz.sig"
+          cp "$b"/dmg/*.dmg "wydanie/Clipeon_${wersja}_mac.dmg"
+          head -1 zasoby/ffmpeg/WERSJA.txt > wydanie/ffmpeg-mac.txt
+          # ffmpeg w aplikacji musi być na miejscu i dać się uruchomić
+          "$b/macos/Clipeon.app/Contents/Resources/ffmpeg/ffmpeg" -hide_banner -version | head -1
+          ls -l wydanie
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos
+          path: wydanie/
+          if-no-files-found: error
+
+  wydanie:
+    needs: [instalator, macos]
+    if: always() && needs.instalator.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: pobrane
+
+      - name: latest.json i opis wydania
+        run: |
+          set -euo pipefail
+          mkdir -p wydanie
+          cp pobrane/windows/*-setup.exe pobrane/windows/*-setup.exe.sig wydanie/
+          mac=false
+          if ls pobrane/macos/*.app.tar.gz >/dev/null 2>&1; then
+            cp pobrane/macos/*.dmg pobrane/macos/*.app.tar.gz pobrane/macos/*.app.tar.gz.sig wydanie/
+            mac=true
+          fi
+          python3 instalator/latest.py wydanie "${{ github.repository }}" > wydanie/latest.json
+          cat wydanie/latest.json
+
+          ffmpeg=$(head -1 pobrane/windows/ffmpeg-windows.txt | tr -d '\r\357\273\277')
           # Tylko zmiany z tej wersji (pierwsza sekcja „## ” w CHANGELOG.md)
-          $zmiany = ((Get-Content CHANGELOG.md -Raw) -split "(?m)^## ")[1]
-          $zmiany = "## " + $zmiany.Trim()
-          @"
-          $zmiany
-
-          ---
-          **Instalacja:** pobierz plik ``Clipeon_*_x64-setup.exe`` poniżej i uruchom go. Instalator nie jest podpisany,
-          więc Windows SmartScreen może pokazać ostrzeżenie — kliknij *Więcej informacji → Uruchom mimo to*.
-
-          W zestawie: $ffmpeg (LGPL, [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds),
-          źródła: https://github.com/FFmpeg/FFmpeg/tree/release/8.1).
-          "@ | Out-File -Encoding utf8 opis.md
+          zmiany=$(awk '/^## /{n++} n==1' CHANGELOG.md)
+          {
+            echo "$zmiany"
+            echo
+            echo "---"
+            echo "**Windows:** pobierz plik \`Clipeon_*_x64-setup.exe\` poniżej i uruchom go. Instalator nie jest podpisany,"
+            echo "więc Windows SmartScreen może pokazać ostrzeżenie — kliknij *Więcej informacji → Uruchom mimo to*."
+            if [ "$mac" = true ]; then
+              echo
+              echo "**Mac (macOS 13+, Apple i Intel):** pobierz \`Clipeon_*_mac.dmg\`, otwórz go i przeciągnij Clipeona do Aplikacji."
+              echo "Aplikacja nie ma podpisu Apple: przy pierwszym uruchomieniu kliknij ją prawym przyciskiem → *Otwórz*"
+              echo "(albo *Ustawienia systemowe → Prywatność i ochrona → Otwórz mimo to*), potem pozwól na nagrywanie ekranu."
+            fi
+            echo
+            echo "W zestawie: $ffmpeg (LGPL; Windows: [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds), Mac: zbudowany z tych samych źródeł,"
+            echo "źródła: https://github.com/FFmpeg/FFmpeg/tree/release/8.1)."
+          } > opis.md
+          cat opis.md
 
       - uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Clipeon ${{ github.ref_name }}
           body_path: opis.md
-          files: |
-            target/release/bundle/nsis/*-setup.exe
-            target/release/bundle/nsis/*-setup.exe.sig
-            target/release/bundle/nsis/latest.json
+          files: wydanie/*

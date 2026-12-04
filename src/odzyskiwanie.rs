@@ -38,6 +38,7 @@ pub fn przy_starcie() -> bool {
     }
     // Windows uruchomi Clipeona ponownie po awarii lub zawieszeniu (nie po aktualizacji ani restarcie systemu —
     // to załatwia instalator i autostart)
+    #[cfg(windows)]
     unsafe {
         use windows::Win32::System::Recovery::{RESTART_NO_PATCH, RESTART_NO_REBOOT, RegisterApplicationRestart};
         let linia: Vec<u16> = FLAGA.encode_utf16().chain(std::iter::once(0)).collect();
@@ -61,6 +62,7 @@ pub fn przed_aktualizacja() {
 }
 
 /// Czeka na zakończenie procesu; true = zakończył się (albo już go nie ma).
+#[cfg(windows)]
 fn czekaj_na_koniec(pid: u32, limit: Duration) -> bool {
     use windows::Win32::Foundation::{CloseHandle, WAIT_TIMEOUT};
     use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
@@ -70,6 +72,19 @@ fn czekaj_na_koniec(pid: u32, limit: Duration) -> bool {
         let _ = CloseHandle(uchwyt);
         wynik != WAIT_TIMEOUT
     }
+}
+
+/// Czeka na zakończenie procesu; true = zakończył się (albo już go nie ma).
+#[cfg(not(windows))]
+fn czekaj_na_koniec(pid: u32, limit: Duration) -> bool {
+    let koniec = Instant::now() + limit;
+    while crate::pomiar::zyje(pid) {
+        if Instant::now() >= koniec {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    true
 }
 
 /// Awaria (panic) głównego wątku: program zaraz się zamknie, więc uruchamiamy nową kopię.
