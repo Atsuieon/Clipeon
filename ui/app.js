@@ -3814,6 +3814,32 @@ function odswiezPasekZapisu() {
   }
 }
 
+// Pytanie przed zmianą, która zaczyna nagrywanie od nowa: "wroc", "zmien" albo "klip" (najpierw zapisz klip)
+function pytajORestart() {
+  const s = cfg?.bufor_sekundy || 30;
+  const ile = s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}` : `${s} s`;
+  $("restart-opis").textContent = `Ostatnie ${ile} z bufora przepadnie. Zapisz je jako klip, jeśli chcesz je zachować.`;
+  $("pytanie-restart").hidden = false;
+  $("restart-klip").focus();
+  return new Promise((gotowe) => {
+    const koniec = (wynik) => {
+      $("pytanie-restart").hidden = true;
+      for (const [id, h] of przyciski) $(id).removeEventListener("click", h);
+      document.removeEventListener("keydown", escape, true);
+      gotowe(wynik);
+    };
+    const przyciski = [["restart-wroc", "wroc"], ["restart-zmien", "zmien"], ["restart-klip", "klip"]].map(([id, w]) => [id, () => koniec(w)]);
+    const escape = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      koniec("wroc");
+    };
+    for (const [id, h] of przyciski) $(id).addEventListener("click", h);
+    document.addEventListener("keydown", escape, true);
+  });
+}
+
 // Zapisuje formularz; zwraca true, gdy się udało (błąd zostaje na pasku zapisu)
 async function zapiszUstawienia() {
   if (zapisujemy) return false;
@@ -3821,7 +3847,17 @@ async function zapiszUstawienia() {
   const nowy = zebraneUstawienia();
   const autostart = $("autostart").checked;
   const p = $("pasek-zapisu");
+  // Jakość, ekran albo dźwięk: nagrywanie zacznie się od nowa — pytamy, czy najpierw zapisać klip
   zapisujemy = true;
+  const restart = await invoke("zmienia_nagrywanie", { cfg: nowy }).catch(() => true);
+  if (restart && stan.nagrywa && !stan.pauza) {
+    const wybor = await pytajORestart();
+    if (wybor === "wroc") {
+      zapisujemy = false;
+      return false;
+    }
+    if (wybor === "klip") await invoke("zapisz_klip").catch((e) => dymek(String(e)));
+  }
   $("zapisz-ustawienia").disabled = $("cofnij-zmiany").disabled = true;
   p.classList.remove("blad");
   $("komunikat").textContent = "Zapisuję…";
@@ -3832,7 +3868,7 @@ async function zapiszUstawienia() {
     cfg = nowy;
     zapisane = { ...nowy, autostart };
     p.classList.add("zapisano");
-    $("komunikat").textContent = "Zapisano. Nagrywanie wystartowało z nowymi ustawieniami.";
+    $("komunikat").textContent = restart ? "Zapisano. Nagrywanie wystartowało z nowymi ustawieniami." : "Zapisano. Nagrywanie trwa dalej.";
     clearTimeout(odswiezPasekZapisu.t);
     odswiezPasekZapisu.t = setTimeout(() => {
       p.classList.remove("zapisano");

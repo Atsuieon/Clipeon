@@ -643,6 +643,12 @@ fn zapisz_ustawienia(app: AppHandle, rdzen: State<'_, Rdzen>, mut cfg: Config, a
     wynik.map_err(|e| format!("Ustawienia zapisane, ale nie udało się zmienić autostartu: {e}"))
 }
 
+/// Czy zapis ustawień z okna zacznie nagrywanie od nowa (ostatnie sekundy z bufora przepadną).
+#[tauri::command]
+fn zmienia_nagrywanie(rdzen: State<'_, Rdzen>, cfg: Config) -> bool {
+    rdzen.zmienia_nagrywanie(&cfg)
+}
+
 #[tauri::command]
 async fn wybierz_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().set_title("Folder klipów").blocking_pick_folder().map(|f| f.to_string())
@@ -1014,6 +1020,7 @@ pub fn uruchom() {
             kopiuj_klip,
             usun_klip,
             ustaw_ulubiony,
+            zmienia_nagrywanie,
             otworz_folder,
             eksportuj,
             przeciagnij,

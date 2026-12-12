@@ -132,7 +132,6 @@
         <div class="naglowek">
           <div>
             <h1>Ustawienia</h1>
-            <p class="pomoc tylko-nerd">Po zapisaniu zmian nagrywanie zaczyna się od nowa — wcześniejsze sekundy nie trafią do klipu.</p>
           </div>
           <!-- Widok, nie ustawienie nagrywania: działa od razu, bez „Zapisz zmiany”, dlatego leży poza formularzem -->
           <div class="dla-nerdow" title="Pokazuje opisy, liczby klatek i Mb/s oraz ustawienia zaawansowane">
@@ -506,6 +505,19 @@
         <button type="button" class="przycisk drugorzedny" id="pytanie-wroc">Wróć do ustawień</button>
         <button type="button" class="przycisk drugorzedny" id="pytanie-odrzuc">Nie zapisuj</button>
         <button type="button" class="przycisk glowny" id="pytanie-zapisz">Zapisz</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pytanie przed zapisem ustawień, które zaczynają nagrywanie od nowa (jakość, ekran, dźwięk) -->
+  <div class="nakladka pytanie" id="pytanie-restart" hidden>
+    <div class="karta okienko" role="alertdialog" aria-modal="true" aria-labelledby="restart-tytul" aria-describedby="restart-opis">
+      <h2 id="restart-tytul">Nagrywanie zacznie się od nowa</h2>
+      <p class="pomoc" id="restart-opis"></p>
+      <div class="pytanie-przyciski">
+        <button type="button" class="przycisk drugorzedny" id="restart-wroc">Wróć</button>
+        <button type="button" class="przycisk drugorzedny" id="restart-zmien">Zmień</button>
+        <button type="button" class="przycisk glowny" id="restart-klip">Zapisz klip i zmień</button>
       </div>
     </div>
   </div>

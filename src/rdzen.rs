@@ -797,33 +797,79 @@ impl Rdzen {
     /// Nowy config: zapis na dysk i restart nagrywania. Zawartość bufora przepada.
     pub fn zmien_config(&self, mut cfg: Config) -> Result<(), String> {
         cfg.sprawdz()?;
-        // Nowe ustawienia mogą zmienić rozmiar albo format obrazu — trwający film kończymy na starych
-        self.zakoncz_film(Some("zmieniły się ustawienia nagrywania".into()));
-        {
-            // Stałe identyfikatory wybranych monitorów (odporne na przenumerowanie DISPLAYn)
-            let stary = self.config();
-            cfg.monitor_id = id_monitora(&cfg.monitor, &stary.monitor, &stary.monitor_id);
-            cfg.monitor_pulpitu_id = id_monitora(&cfg.monitor_pulpitu, &stary.monitor_pulpitu, &stary.monitor_pulpitu_id);
+        let stary = self.config();
+        // Stałe identyfikatory wybranych monitorów (odporne na przenumerowanie DISPLAYn)
+        cfg.monitor_id = id_monitora(&cfg.monitor, &stary.monitor, &stary.monitor_id);
+        cfg.monitor_pulpitu_id = id_monitora(&cfg.monitor_pulpitu, &stary.monitor_pulpitu, &stary.monitor_pulpitu_id);
+        let restart = stary.zmienia_nagrywanie(&cfg);
+        if restart {
+            // Nowe ustawienia mogą zmienić rozmiar albo format obrazu — trwający film kończymy na starych
+            self.zakoncz_film(Some("zmieniły się ustawienia nagrywania".into()));
         }
         cfg.zapisz()?;
+        let skroty = (&cfg.skrot, &cfg.skrot_filmu, &cfg.skrot_znacznika) != (&stary.skrot, &stary.skrot_filmu, &stary.skrot_znacznika);
         {
             let mut w = self.zamek();
-            // Inna metoda albo enkoder: drogi i lekkie ustawienia sprawdzamy od nowa
-            if w.cfg.metoda_przechwytywania != cfg.metoda_przechwytywania || w.cfg.enkoder != cfg.enkoder {
-                w.odrzucone.clear();
-                w.odrzucone_chwilowo.clear();
-                w.przerwa_powrotu = POWROT_NA_DROGE_PO;
-                w.lekki = false;
+            if restart {
+                // Inna metoda albo enkoder: drogi i lekkie ustawienia sprawdzamy od nowa
+                if w.cfg.metoda_przechwytywania != cfg.metoda_przechwytywania || w.cfg.enkoder != cfg.enkoder {
+                    w.odrzucone.clear();
+                    w.odrzucone_chwilowo.clear();
+                    w.przerwa_powrotu = POWROT_NA_DROGE_PO;
+                    w.lekki = false;
+                }
+                w.seria_awarii = None;
+                // Inny obraz, jakość albo dźwięk = nowe bufory
+                w.zachowane = None;
+            } else if cfg.bufor_sekundy != stary.bufor_sekundy {
+                // Długość bufora zmienia się w trwającym nagrywaniu: ostatnie sekundy zostają
+                for b in w.sesja.iter().flat_map(|s| std::iter::once(&s.bufor_wideo).chain(s.bufory_audio.iter().map(|(_, b)| b))) {
+                    b.zablokuj().ustaw_dlugosc(cfg.bufor_sekundy);
+                }
+                for b in w.zachowane.iter().flat_map(|z| std::iter::once(&z.bufor_wideo).chain(z.bufory_audio.iter().map(|(_, _, b)| b))) {
+                    b.zablokuj().ustaw_dlugosc(cfg.bufor_sekundy);
+                }
             }
-            w.seria_awarii = None;
-            // Nowe ustawienia (długość bufora, dźwięk, jakość) = nowe bufory
-            w.zachowane = None;
             *self.folder.zablokuj() = cfg.folder_klipow.clone();
             w.cfg = cfg;
             w.bledy.remove("config");
         }
-        self.uruchom();
+        if restart {
+            self.uruchom();
+        } else {
+            self.odswiez_bez_restartu(skroty);
+        }
         Ok(())
+    }
+
+    /// Ustawienia bez wpływu na nagrywanie: komenda głosowa i (gdy się zmieniły) skróty od nowa,
+    /// nagrywanie i bufor zostają.
+    fn odswiez_bez_restartu(&self, skroty: bool) {
+        if skroty {
+            // Stare skróty zwalniamy poza blokadą (wątek skrótu może właśnie na nią czekać), zanim
+            // zarejestrujemy nowe — zamiana skrótów klipu i filmu nie trafi na zajęty klawisz
+            let stare = {
+                let mut w = self.zamek();
+                (w._skrot.take(), w._skrot_filmu.take(), w._skrot_znacznika.take())
+            };
+            drop(stare);
+        }
+        let mut w = self.zamek();
+        crate::glos::ustaw(w.cfg.glos && w.cfg.mikrofon, w.cfg.glos_czulosc);
+        if skroty {
+            w.bledy.remove("skrot");
+            self.zarejestruj_skroty(&mut w);
+        }
+        drop(w);
+        self.wyslij_stan();
+    }
+
+    /// Czy zapis tych ustawień zacznie nagrywanie od nowa (okno pyta wtedy, czy najpierw zapisać klip).
+    pub fn zmienia_nagrywanie(&self, cfg: &Config) -> bool {
+        let stary = self.config();
+        // Tryb i grę wybiera się na pasku, nie w formularzu
+        let cfg = Config { tryb: stary.tryb.clone(), gra: stary.gra.clone(), ..cfg.clone() };
+        stary.zmienia_nagrywanie(&cfg)
     }
 
     /// Przełącza tryb (gra / pulpit) i/lub ekran bieżącego trybu (z paska w oknie albo menu przy zegarze).

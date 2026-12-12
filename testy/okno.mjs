@@ -117,6 +117,10 @@ function udawanyTauri() {
     glos_usun: () => {
       window.__glosUsuniety = true;
     },
+    zmienia_nagrywanie: () => !!window.__restart,
+    zapisz_klip: () => {
+      window.__klipyZeSkrotu = (window.__klipyZeSkrotu || 0) + 1;
+    },
     ustaw_ulubiony: (a) => {
       window.__ulubione = [...(window.__ulubione || []), a];
     },
@@ -933,6 +937,27 @@ await strona.click('label:has(#animowane-tlo)');
 await strona.click("#zapisz-ustawienia");
 await strona.waitForTimeout(100);
 sprawdz(await strona.isVisible("#tlo"), "włączenie „Animowane tło” nie przywraca tła");
+sprawdz((await strona.textContent("#komunikat")).includes("trwa dalej") && (await strona.isHidden("#pytanie-restart")), "zmiana bez wpływu na nagrywanie pyta o restart albo nie mówi, że nagrywanie trwa dalej");
+
+// Zmiana jakości: pytanie, czy najpierw zapisać klip (ostatnie sekundy z bufora przepadną)
+await strona.evaluate(() => (window.__restart = true));
+await strona.click('label:has(#animowane-tlo)');
+const zapisyPrzed = await strona.evaluate(() => JSON.stringify(window.__zapisane));
+await strona.click("#zapisz-ustawienia");
+await strona.waitForTimeout(100);
+sprawdz(await strona.isVisible("#pytanie-restart") && /^Ostatnie \d+ (s|min)/.test(await strona.textContent("#restart-opis")), `zmiana nagrywania nie pyta o zapis klipu: ${JSON.stringify(await strona.evaluate(() => [stan.nagrywa, stan.pauza, $("komunikat").textContent, cfg?.bufor_sekundy, $("restart-opis").textContent]))}`);
+await strona.click("#restart-wroc");
+sprawdz(await strona.isHidden("#pytanie-restart") && (await strona.evaluate((z) => JSON.stringify(window.__zapisane) === z, zapisyPrzed)), "„Wróć” zapisało ustawienia");
+await strona.click("#zapisz-ustawienia");
+await strona.waitForTimeout(100);
+await strona.click("#restart-klip");
+await strona.waitForTimeout(150);
+sprawdz((await strona.evaluate(() => window.__klipyZeSkrotu)) === 1 && (await strona.evaluate((z) => JSON.stringify(window.__zapisane) !== z, zapisyPrzed)), "„Zapisz klip i zmień” nie zapisało klipu albo ustawień");
+sprawdz((await strona.textContent("#komunikat")).includes("wystartowało"), "po restarcie pasek nie mówi, że nagrywanie wystartowało od nowa");
+await strona.evaluate(() => (window.__restart = false));
+await strona.click('label:has(#animowane-tlo)');
+await strona.click("#zapisz-ustawienia");
+await strona.waitForTimeout(100);
 
 // ---------- Edytor ----------
 await strona.click('[data-zakladka="klipy"]');

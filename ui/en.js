@@ -27,7 +27,10 @@ window.SLOWNIK_EN = {
   "Odznacz": "Deselect",
   "Brak klipów": "No clips yet",
   "Brak filmów": "No films yet",
-  "Po zapisaniu zmian nagrywanie zaczyna się od nowa — wcześniejsze sekundy nie trafią do klipu.": "After saving, recording starts over — earlier seconds will not be in the next clip.",
+  "Nagrywanie zacznie się od nowa": "Recording will start over",
+  "Zmień": "Change",
+  "Zapisz klip i zmień": "Save clip and change",
+  "Zapisano. Nagrywanie trwa dalej.": "Saved. Recording continues.",
   "Pokazuje opisy, liczby klatek i Mb/s oraz ustawienia zaawansowane": "Shows descriptions, frame rates, Mb/s and advanced settings",
   "Dla nerdów": "For nerds",
   "Jakość nagrywania": "Recording quality",
@@ -422,6 +425,7 @@ window.SLOWNIK_EN = {
   "Te trzy powtórzenia za bardzo się różnią (może coś przerwało). Spróbuj jeszcze raz, w ciszy.": "These three takes differ too much (maybe something interrupted). Try again somewhere quiet."
  },
  "wzory": [
+  ["^Ostatnie (.+) z bufora przepadnie\\. Zapisz je jako klip, jeśli chcesz je zachować\\.$", "The last $1 in the buffer will be lost. Save them as a clip if you want to keep them."],
   ["^\\+ 1 gra$", "+ 1 game"],
   ["^\\+ (\\d+) gr(?:y|ier)$", "+ $1 games"],
   ["^Nie udało się zapisać gwiazdki: (.+)$", "Couldn't save the star: $1"],
