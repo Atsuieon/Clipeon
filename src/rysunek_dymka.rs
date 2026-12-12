@@ -318,11 +318,11 @@ mod testy {
             }
         }
         let mut wynik = Vec::new();
-        zmniejsz(&obraz, (w, h), (8, 4), &mut wynik);
-        assert_eq!(wynik.len(), 8 * 4 * 4);
+        zmniejsz(&obraz, (w, h), (16, 9), &mut wynik);
+        assert_eq!(wynik.len(), 16 * 9 * 4);
         assert!(piksele(&wynik).iter().all(|&p| p == 0x0000_00FF), "do kadru weszły odcięte boki");
         // Złe dane wejściowe: pusty wynik zamiast paniki
-        zmniejsz(&obraz[..10], (w, h), (8, 4), &mut wynik);
+        zmniejsz(&obraz[..10], (w, h), (16, 9), &mut wynik);
         assert!(wynik.is_empty());
     }
 
