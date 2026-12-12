@@ -117,6 +117,9 @@ function udawanyTauri() {
     glos_usun: () => {
       window.__glosUsuniety = true;
     },
+    ustaw_ulubiony: (a) => {
+      window.__ulubione = [...(window.__ulubione || []), a];
+    },
     usun_klip: (a) => {
       window.__usuniete = [...(window.__usuniete || []), a.sciezka];
     },
@@ -135,7 +138,7 @@ function udawanyTauri() {
     return !!window.__odpowiedz;
   };
   window.__TAURI__ = {
-    core: { invoke: async (k, a) => (odpowiedzi[k] ? odpowiedzi[k](a) : null), convertFileSrc: (x) => x },
+    core: { invoke: async (k, a) => (odpowiedzi[k] ? odpowiedzi[k](a) : null), convertFileSrc: (x) => (/^[A-Z]:\\/.test(x) ? `data:video/mp4;base64,` : x) },
     event: { listen: async () => () => {} },
     window: {
       getCurrentWindow: () => ({
@@ -499,14 +502,15 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   sprawdz(lista.slice(0, 4).every((x) => x.ikona === "obrazek") && lista[4].ikona === "", `ikony gier na kafelkach: ${JSON.stringify(lista.map((x) => x.ikona))}`);
   sprawdz(/· 48 MB$/.test(lista[0].opis) && !lista[4].opis.includes("·"), `data i rozmiar pod nazwą gry: ${JSON.stringify(lista.map((x) => x.opis))}`);
   sprawdz(JSON.stringify(await filtry()) === JSON.stringify(["Wszystkie5", "Valorant2", "Counter-Strike 21", "Pulpit1", "Inne1"]), `filtry gier: ${JSON.stringify(await filtry())}`);
-  // Długość i znaczek zmian w prawym górnym rogu, napis na dole kadru
+  // 1.6.1: długość w prawym dolnym rogu kadru, gwiazdka w prawym górnym, napis pod kadrem
   const uklad = await strona.evaluate(() => {
     const k = document.querySelector("#siatka .karta.klip");
     const r = (s) => k.querySelector(s).getBoundingClientRect();
-    return { karta: k.getBoundingClientRect(), dlugosc: r(".dlugosc"), opis: r(".opis"), obraz: r(".obraz") };
+    return { karta: k.getBoundingClientRect(), dlugosc: r(".dlugosc"), opis: r(".opis"), obraz: r(".obraz"), gwiazdka: r(".gwiazdka") };
   });
-  sprawdz(uklad.dlugosc.top - uklad.karta.top < 20 && uklad.karta.right - uklad.dlugosc.right < 20, "długość klipu nie jest w prawym górnym rogu");
-  sprawdz(Math.abs(uklad.opis.bottom - uklad.karta.bottom) < 2 && Math.abs(uklad.obraz.bottom - uklad.karta.bottom) < 2, "napis albo kadr nie sięga dołu kafelka");
+  sprawdz(uklad.obraz.bottom - uklad.dlugosc.bottom < 20 && uklad.obraz.right - uklad.dlugosc.right < 20, "długość klipu nie jest w prawym dolnym rogu kadru");
+  sprawdz(uklad.gwiazdka.top - uklad.obraz.top < 20 && uklad.obraz.right - uklad.gwiazdka.right < 20, "gwiazdka nie jest w prawym górnym rogu kadru");
+  sprawdz(uklad.opis.top >= uklad.obraz.bottom - 1 && Math.abs(uklad.opis.bottom - uklad.karta.bottom) < 2, "napis nie jest pod kadrem");
   // Gra bez ikony: pierwsza litera na kolorze z nazwy
   const litera = await strona.evaluate(async () => {
     const znak = document.createElement("span");
@@ -537,6 +541,86 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   await strona.waitForTimeout(300);
   sprawdz((await kafelki()).filter((x) => x.widoczny).map((x) => x.nazwa).join() === "Pulpit · Google Chrome", "odświeżenie listy gubi wybrany filtr");
   await strona.click('#filtry .filtr[data-grupa=""]');
+  // 1.6.1: szukanie gry, plakietka, data, ulubione i wszystko naraz
+  const widoczne = async () => (await kafelki()).filter((x) => x.widoczny).map((x) => x.nazwa);
+  await strona.click("#szukaj");
+  sprawdz(await strona.isVisible("#lista-gier"), "kliknięcie w pole szukania nie rozwija listy gier");
+  await strona.keyboard.type("val");
+  sprawdz((await widoczne()).join() === "Valorant,Valorant", `wpisanie „val” nie zawęża klipów: ${await widoczne()}`);
+  sprawdz((await strona.locator("#lista-gier [role=option]").allTextContents()).join() === "Valorant2", `lista gier po wpisaniu „val”: ${await strona.locator("#lista-gier [role=option]").allTextContents()}`);
+  await strona.keyboard.press("Enter");
+  sprawdz((await strona.isVisible("#plakietka-gry")) && (await strona.textContent("#plakietka-nazwa")) === "Valorant" && (await strona.inputValue("#szukaj")) === "", "Enter nie zmienia gry w plakietkę w polu");
+  sprawdz((await strona.getAttribute('#filtry .filtr[data-grupa="Valorant"]', "aria-pressed")) === "true", "wybrana z listy gra nie podświetla pigułki");
+  await zrzut("0f-szukanie-plakietka");
+  await strona.keyboard.press("Backspace");
+  sprawdz(await strona.isHidden("#plakietka-gry") && (await widoczne()).length === 5, "Backspace w pustym polu nie zdejmuje plakietki");
+  await strona.keyboard.press("Escape");
+  await strona.keyboard.press("Escape");
+  // Data: ostatnie 7 dni chowa klip sprzed 40 dni; kalendarz ma kropki w dniach z klipami
+  await strona.click("#przycisk-daty");
+  sprawdz(await strona.isVisible("#menu-daty"), "przycisk daty nie otwiera kalendarza");
+  sprawdz((await strona.locator("#kalendarz-dni .dzien.ma-klipy").count()) >= 1, "kalendarz nie zaznacza dni z klipami");
+  await strona.click('#daty-szybkie [data-data="7"]');
+  sprawdz((await widoczne()).length === 4 && (await strona.textContent("#przycisk-daty")).includes("Ostatnie 7 dni"), `„Ostatnie 7 dni”: ${await widoczne()}`);
+  await strona.click("#przycisk-daty");
+  await strona.click("#kalendarz-dni .dzien.dzis");
+  const dzisiejsze = await strona.evaluate(() => kolejnosc.filter((k) => new Date(k.czas_ms).toDateString() === new Date().toDateString()).length);
+  sprawdz((await widoczne()).length === dzisiejsze && (await strona.isHidden("#menu-daty")), `dzień z kalendarza: ${(await widoczne()).length} zamiast ${dzisiejsze}`);
+  // Gwiazdka: klik nie otwiera klipu, zapisuje się, a filtr „Ulubione” pokazuje tylko gwiazdki
+  await strona.click("#siatka .karta.klip:visible >> nth=0");
+  await strona.click("#odtw-zamknij");
+  await strona.waitForTimeout(150);
+  await strona.hover("#siatka .karta.klip:visible >> nth=0");
+  await strona.click("#siatka .karta.klip:visible >> nth=0 >> .gwiazdka");
+  sprawdz(await strona.isHidden("#odtwarzacz"), "kliknięcie gwiazdki otwiera klip");
+  const ulubione = await strona.evaluate(() => window.__ulubione);
+  sprawdz(ulubione?.length === 1 && ulubione[0].ulubiony === true, `gwiazdka nie zapisuje ulubionego: ${JSON.stringify(ulubione)}`);
+  sprawdz((await strona.locator("#siatka .karta.klip.ulubiony").count()) === 1, "kafelek z gwiazdką nie jest oznaczony");
+  await strona.click("#filtr-ulubione");
+  sprawdz((await widoczne()).length === 1, `„Ulubione” razem z dniem: ${await widoczne()}`);
+  // Wszystko naraz bez wyników: „Nic nie pasuje” i „Wyczyść filtry”
+  await strona.click('#filtry .filtr[data-grupa="Pulpit"]');
+  sprawdz(await strona.isVisible("#nic-nie-pasuje"), "brak „Nic nie pasuje”, gdy filtry niczego nie zostawiły");
+  await zrzut("0g-nic-nie-pasuje");
+  await strona.click("#wyczysc-filtry");
+  sprawdz((await widoczne()).length === 5 && (await strona.textContent("#przycisk-daty")).includes("Kiedykolwiek") && (await strona.getAttribute("#filtr-ulubione", "aria-pressed")) === "false", "„Wyczyść filtry” nie czyści wszystkiego");
+  // Gwiazdka w menu pod prawym przyciskiem i w edytorze
+  await strona.click("#siatka .karta.klip >> nth=0", { button: "right" });
+  sprawdz((await strona.textContent("#menu")).includes("Usuń z ulubionych"), "menu ulubionego klipu nie ma „Usuń z ulubionych”");
+  await strona.keyboard.press("Escape");
+  await strona.click("#siatka .karta.klip >> nth=0");
+  sprawdz((await strona.getAttribute("#odtw-ulubiony", "aria-pressed")) === "true", "gwiazdka w edytorze nie pokazuje ulubionego");
+  await strona.click("#odtw-zamknij");
+  await strona.waitForTimeout(150);
+  // Filmy mają własne filtry
+  await strona.click('#filtry .filtr[data-grupa="Valorant"]');
+  await strona.evaluate(() => { filtry.filmy.ulubione = true; });
+  sprawdz((await strona.evaluate(() => filtry.klipy.gra)) === "Valorant" && !(await strona.evaluate(() => filtry.klipy.ulubione)), "filtry Klipów i Filmów się mieszają");
+  await strona.evaluate(() => { filtry.filmy.ulubione = false; });
+  await strona.click('#filtry .filtr[data-grupa=""]');
+  // Ctrl+F przenosi do pola szukania
+  await strona.mouse.click(5, 300);
+  await strona.keyboard.press("Control+f");
+  sprawdz((await strona.evaluate(() => document.activeElement?.id)) === "szukaj", "Ctrl+F nie przenosi do szukania");
+  await strona.keyboard.press("Escape");
+  await strona.keyboard.press("Escape");
+  // Wiele gier: 5 ostatnio granych i „+ N gier”, które rozwija listę wszystkich
+  const zapasKlipow = await strona.evaluate(() => {
+    const stare = window.__klipy;
+    window.__klipy = Array.from({ length: 20 }, (_, i) => ({ sciezka: `C:\\Klipy\\g${i}.mp4`, nazwa: `g${i}.mp4`, rozmiar: 1e6, czas_ms: Date.now() - i * 60000, pulpit: false, film: false, gra: `Gra ${i + 1}` }));
+    return stare;
+  });
+  await strona.click("#odswiez");
+  await strona.waitForTimeout(300);
+  sprawdz(JSON.stringify(await filtry()) === JSON.stringify(["Wszystkie20", "Gra 11", "Gra 21", "Gra 31", "Gra 41", "Gra 51", "+ 15 gier"]), `pigułki przy 20 grach: ${JSON.stringify(await filtry())}`);
+  await strona.click("#filtry .filtr.wiecej");
+  sprawdz((await strona.locator("#lista-gier [role=option]").count()) === 20, "„+ N gier” nie rozwija listy wszystkich gier");
+  await strona.keyboard.press("Escape");
+  await strona.keyboard.press("Escape");
+  await strona.evaluate((k) => (window.__klipy = k), zapasKlipow);
+  await strona.click("#odswiez");
+  await strona.waitForTimeout(300);
+
   // Tylko jedna grupa — filtrów nie ma
   await strona.evaluate(() => (window.__klipy = window.__klipy.filter((x) => x.gra === "Valorant")));
   await strona.click("#odswiez");
@@ -760,7 +844,7 @@ const zapisane = await strona.evaluate(() => window.__zapisane);
 sprawdz(zapisane, "„Zapisz ustawienia” nic nie wysłał");
 if (zapisane) {
   const c = zapisane.cfg;
-  const oczekiwane = { mikrofon: true, mikrofon_urzadzenie: "m2", bufor_sekundy: 30, fps: 60, fps_pulpitu: 30, bitrate_pulpitu_mbps: 16, skrot: "Alt+F10", skrot_filmu: "Alt+F9", animowane_tlo: true, kolorowy_napis: true, sprzatanie_dni: 0 };
+  const oczekiwane = { podpis_w_pliku: true, mikrofon: true, mikrofon_urzadzenie: "m2", bufor_sekundy: 30, fps: 60, fps_pulpitu: 30, bitrate_pulpitu_mbps: 16, skrot: "Alt+F10", skrot_filmu: "Alt+F9", animowane_tlo: true, kolorowy_napis: true, sprzatanie_dni: 0 };
   for (const [k, v] of Object.entries(oczekiwane)) sprawdz(c[k] === v, `zapis ustawień: ${k} = ${JSON.stringify(c[k])}, oczekiwano ${JSON.stringify(v)}`);
 }
 

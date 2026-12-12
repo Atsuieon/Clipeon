@@ -1,7 +1,7 @@
 // Automatyczne sprzątanie folderu klipów (domyślnie wyłączone): klipy starsze niż X dni
 // i/lub nadwyżka ponad X GB trafiają do Kosza — od najstarszych.
-// Nigdy nie ruszamy świeżych klipów (ostatnie 10 min) ani wersji przyciętych / skompresowanych
-// przez użytkownika w ostatniej dobie.
+// Nigdy nie ruszamy świeżych klipów (ostatnie 10 min), ulubionych (z gwiazdką) ani wersji przyciętych /
+// skompresowanych przez użytkownika w ostatniej dobie.
 use crate::Zablokuj;
 use crate::klipy;
 use std::path::Path;
@@ -65,6 +65,8 @@ pub fn sprzataj(folder: &Path, dni: u32, gb: u32) -> usize {
         wiek(k) < Duration::from_secs(600)
             || (wynik_edycji(&k.nazwa) && wiek(k) < Duration::from_secs(86_400))
             || klipy::w_uzyciu(&k.sciezka)
+            // Klipy z gwiazdką zostają zawsze — po to się je oznacza
+            || k.ulubiony
     };
 
     // Od najstarszego

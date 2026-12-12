@@ -746,6 +746,13 @@ fn usun_klip(rdzen: State<'_, Rdzen>, sciezka: PathBuf) -> Result<(), String> {
     klipy::usun(&klip)
 }
 
+/// Gwiazdka przy klipie: ulubione klipy da się odfiltrować, a sprzątanie ich nie rusza.
+#[tauri::command]
+fn ustaw_ulubiony(rdzen: State<'_, Rdzen>, sciezka: PathBuf, ulubiony: bool) -> Result<(), String> {
+    let klip = klipy::sprawdz_sciezke(&rdzen.config().folder_klipow, &sciezka)?;
+    crate::ulubione::ustaw(&klip, ulubiony)
+}
+
 /// Przycięcie i/lub kompresja klipu. Postęp idzie zdarzeniem "postep" (0..1).
 #[tauri::command]
 async fn eksportuj(app: AppHandle, sciezka: PathBuf, zlecenie: crate::edycja::Zlecenie) -> Result<crate::edycja::Wynik, String> {
@@ -1006,6 +1013,7 @@ pub fn uruchom() {
             pokaz_w_folderze,
             kopiuj_klip,
             usun_klip,
+            ustaw_ulubiony,
             otworz_folder,
             eksportuj,
             przeciagnij,

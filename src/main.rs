@@ -46,6 +46,7 @@ mod schowek;
 mod skrot;
 mod sprzatanie;
 mod system;
+mod ulubione;
 mod wideo;
 #[cfg_attr(not(windows), path = "macos/zasobnik.rs")]
 mod zasobnik;

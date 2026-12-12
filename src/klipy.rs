@@ -18,6 +18,8 @@ pub struct Klip {
     /// Gra albo program z metadanych klipu, jeśli biblioteka już ją zna (z pamięci miniatur);
     /// pusta, gdy klipu jeszcze nie oglądała albo klip nie ma nazwy gry
     pub gra: String,
+    /// Gwiazdka w bibliotece (`ulubione.rs`)
+    pub ulubiony: bool,
 }
 
 #[derive(Serialize)]
@@ -41,6 +43,10 @@ pub fn lista(folder: &Path) -> Vec<Klip> {
         }
     }
     klipy.sort_by_key(|k| std::cmp::Reverse(k.czas_ms));
+    let ulubione = crate::ulubione::wszystkie();
+    for k in &mut klipy {
+        k.ulubiony = ulubione.contains(&k.nazwa);
+    }
     klipy
 }
 
@@ -66,7 +72,7 @@ fn zbierz(folder: &Path, klipy: &mut Vec<Klip>) {
             .unwrap_or_default()
             .trim()
             .to_string();
-        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra });
+        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra, ulubiony: false });
     }
 }
 
@@ -382,7 +388,7 @@ pub fn w_uzyciu(p: &Path) -> bool {
     W_UZYCIU.zablokuj().contains(&klucz_uzycia(p))
 }
 
-/// Przenosi klip do Kosza (da się go przywrócić) i usuwa jego miniaturę.
+/// Przenosi klip do Kosza (da się go przywrócić) i usuwa jego miniaturę oraz gwiazdkę.
 pub fn usun(klip: &Path) -> Result<(), String> {
     if w_uzyciu(klip) {
         return Err("Ten klip jest właśnie zapisywany w nowej wersji — spróbuj za chwilę".into());
@@ -396,7 +402,11 @@ pub fn usun(klip: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(folder.join(format!("{k}.duch.png"))); // sprzed 1.5.8
         let _ = std::fs::remove_file(folder.join(format!("{k}.szary.png")));
     }
-    trash::delete(klip).map_err(|e| format!("Nie udało się przenieść klipu do Kosza: {e}"))
+    trash::delete(klip).map_err(|e| format!("Nie udało się przenieść klipu do Kosza: {e}"))?;
+    if let Err(e) = crate::ulubione::ustaw(klip, false) {
+        crate::dziennik::blad(&e);
+    }
+    Ok(())
 }
 
 /// Otwiera Eksplorator z zaznaczonym plikiem albo sam folder.

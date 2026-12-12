@@ -158,7 +158,7 @@ h2.sekcja { font-size: 26px; margin: 34px 0 16px; }
 #siatka > h2.sekcja:first-child { margin-top: 4px; }
 
 /* Siatka klipów */
-.siatka { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.siatka { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 18px 12px; }
 
 .klip {
   padding: 10px 10px 16px;
@@ -461,11 +461,10 @@ select option { background: #0a0a0a; }
 .przycisk:active:not(:disabled), .segment:active:not(:disabled), .zakladka:active { transform: scale(0.97); }
 .przycisk.drugorzedny:hover, .segment:hover:not(:disabled) { border-color: #333; }
 
-/* Karty klipów: lekkie uniesienie po najechaniu */
+/* Karty klipów: lekkie wciśnięcie przy kliknięciu, zmniejszenie przy przeciąganiu */
 .klip {
   transition: opacity 200ms, transform var(--czas), border-color var(--czas), background-color var(--czas), box-shadow var(--czas);
 }
-.klip:hover { transform: translateY(-2px); box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55); }
 .klip:active { transform: translateY(0) scale(0.99); }
 .klip.ciagniety { transform: scale(0.94); box-shadow: none; }
 .klip .obraz { background: #0c0c0c; }
@@ -1026,50 +1025,176 @@ p.beka-ostrzezenie.tylko-prosty { margin: 4px 0 0; font-size: 13px; }
 /* Dymek nad obrazem edytora (na dole zasłaniałby ścieżki dźwięku i panel z „Zapisz”) */
 body:has(#odtwarzacz:not([hidden])) .dymek { bottom: auto; top: 112px; left: calc((100% - 300px) / 2); }
 
-/* ---------- Kafelki klipów, wariant B (1.5.6): kadr na całym kafelku, napis na dole ---------- */
-.karta.klip { padding: 0; overflow: hidden; border-radius: 18px; isolation: isolate; }
-.karta.klip::before { z-index: 2; }
-.klip .obraz { margin: 0; border-radius: 0; }
-.klip img { transition: opacity var(--czas), transform 400ms cubic-bezier(0.2, 0.7, 0.2, 1); }
-.klip:hover img.gotowa { transform: scale(1.03); }
-.klip .opis {
-  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; padding: 40px 14px 12px; pointer-events: none;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.9), rgba(0, 0, 0, 0.62) 50%, rgba(0, 0, 0, 0));
+/* ---------- Biblioteka (1.6.1): spokojny układ — mały tytuł z licznikiem, jeden pasek szukania,
+   gry jako tekst, sekcje dat małymi literami, tytuł klipu pod kadrem ---------- */
+/* Dym tła przygaszony za listą (ruch zostaje, ale nie konkuruje z miniaturami) */
+body:has(#widok-klipy:not([hidden])) #tlo { opacity: 0.28; }
+#widok-klipy .naglowek { align-items: center; margin: 18px 0 14px; }
+#widok-klipy .naglowek > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 12px; }
+#widok-klipy h1 { font-size: 28px; font-weight: 500; margin: 0; }
+#widok-klipy #podsumowanie { font-size: 13px; font-variant-numeric: tabular-nums; }
+#widok-klipy #film-zmniejszanie { flex-basis: 100%; margin-top: 4px; }
+#widok-klipy .naglowek .przycisk { padding: 7px 12px; font-size: 13px; border-radius: 12px; }
+#widok-klipy .naglowek .przycisk.ikonowy { padding: 7px; }
+
+/* Pasek szukania: przyklejony u góry listy przy przewijaniu */
+.narzedzia {
+  position: sticky; top: -8px; z-index: 6; margin: 0 -32px 4px; padding: 10px 32px 18px;
+  background: linear-gradient(#000 78%, rgba(0, 0, 0, 0));
 }
-.klip h3 { display: flex; align-items: center; gap: 8px; min-width: 0; margin: 0 0 2px; font-size: 16px; font-weight: 500; }
+.narzedzia[hidden] { display: none; }
+.ramka-narzedzi {
+  display: flex; align-items: center; height: 42px; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 12px;
+  background: rgba(10, 10, 10, 0.92); transition: border-color var(--czas);
+}
+.ramka-narzedzi:focus-within { border-color: rgba(255, 255, 255, 0.28); }
+.szukaj { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 100%; padding: 0 12px 0 14px; cursor: text; }
+.szukaj .lupa { display: grid; color: var(--pomoc); }
+.szukaj .lupa svg, .przycisk-narzedzi svg { width: 15px; height: 15px; }
+#szukaj {
+  flex: 1; min-width: 60px; height: 100%; padding: 0; border: 0; outline: none; background: transparent;
+  color: var(--tytul); font: inherit; font-size: 13.5px;
+}
+#szukaj::placeholder { color: var(--pomoc); }
+.skrot-szukania {
+  flex: none; padding: 3px 6px; border: 1px solid #2a2a2a; border-radius: 5px; color: #777; font: 11px/1 inherit;
+}
+.szukaj:focus-within .skrot-szukania, .szukaj.z-plakietka .skrot-szukania { display: none; }
+.plakietka-gry {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; max-width: 50%; padding: 3px 4px 3px 8px;
+  border-radius: 8px; background: #fff; color: #000; font-size: 13px; font-weight: 500;
+}
+.plakietka-gry[hidden] { display: none; }
+.plakietka-gry #plakietka-nazwa { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.plakietka-gry .ikona-gry { width: 16px; height: 16px; font-size: 9px; }
+#plakietka-usun { display: grid; place-items: center; width: 18px; height: 18px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #000; cursor: pointer; }
+#plakietka-usun:hover { background: rgba(0, 0, 0, 0.1); }
+#plakietka-usun svg { width: 13px; height: 13px; stroke-width: 2.5; }
+.ramka-narzedzi .kreska { flex: none; width: 1px; align-self: stretch; margin: 9px 0; background: rgba(255, 255, 255, 0.1); }
+.przycisk-narzedzi {
+  flex: none; display: inline-flex; align-items: center; gap: 8px; height: 100%; padding: 0 14px; border: 0; background: transparent;
+  color: var(--tytul); font: inherit; font-size: 13.5px; cursor: pointer; white-space: nowrap; transition: color var(--czas);
+}
+.przycisk-narzedzi:hover { color: #fff; }
+.przycisk-narzedzi.wlaczony svg, #filtr-ulubione[aria-pressed="true"] svg { color: #ffd24a; }
+#filtr-ulubione[aria-pressed="true"] svg { fill: #ffd24a; }
+.przycisk-narzedzi:focus-visible { outline-offset: -4px; }
+
+/* Lista gier pod polem szukania i kalendarz pod przyciskiem daty */
+.lista-gier, .menu-daty {
+  position: absolute; top: 56px; z-index: 7; padding: 6px; border: 1px solid var(--ramka-pola); border-radius: 14px;
+  background: rgba(10, 10, 10, 0.86); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+.lista-gier[hidden], .menu-daty[hidden] { display: none; }
+.lista-gier { left: 32px; width: min(380px, calc(100% - 64px)); max-height: 320px; overflow-y: auto; }
+.lista-gier button {
+  display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; border: 0; border-radius: 9px;
+  background: transparent; color: var(--tytul); font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.lista-gier button:hover, .lista-gier button[aria-selected="true"] { background: rgba(255, 255, 255, 0.08); }
+.lista-gier .ikona-gry { width: 18px; height: 18px; font-size: 10px; }
+.lista-gier .nazwa { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lista-gier .licznik, .menu-daty .licznik { color: #666; font-size: 12px; font-variant-numeric: tabular-nums; }
+.lista-gier .pomoc { padding: 8px 10px; font-size: 13px; }
+.menu-daty { right: 32px; display: flex; gap: 6px; }
+.daty-szybkie { display: flex; flex-direction: column; gap: 2px; min-width: 170px; padding-right: 6px; border-right: 1px solid rgba(255, 255, 255, 0.08); }
+.daty-szybkie button, .kalendarz .dzien {
+  border: 0; background: transparent; color: var(--tytul); font: inherit; cursor: pointer; transition: background var(--czas);
+}
+.daty-szybkie button { display: flex; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 9px; font-size: 13.5px; text-align: left; }
+.daty-szybkie button:hover, .kalendarz .dzien:hover:not(:disabled) { background: rgba(255, 255, 255, 0.08); }
+.daty-szybkie button[aria-pressed="true"] { background: #fff; color: #000; }
+.daty-szybkie button[aria-pressed="true"] .licznik { color: rgba(0, 0, 0, 0.5); }
+.kalendarz { padding: 2px 4px; }
+.kalendarz-gora { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; font-size: 13.5px; }
+.kalendarz-gora .przycisk.ikonowy { padding: 4px; border-radius: 8px; }
+.kalendarz-gora .przycisk.ikonowy svg { width: 15px; height: 15px; }
+.kalendarz-dni { display: grid; grid-template-columns: repeat(7, 32px); gap: 2px; text-align: center; }
+.dzien-tygodnia { padding: 4px 0; color: #666; font-size: 11px; }
+.kalendarz .dzien { position: relative; height: 32px; border-radius: 8px; font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.kalendarz .dzien:disabled { color: #444; cursor: default; }
+.kalendarz .dzien.ma-klipy::after { content: ""; position: absolute; left: 50%; bottom: 4px; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: #ffd24a; }
+.kalendarz .dzien.dzis { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.25); }
+.kalendarz .dzien[aria-pressed="true"] { background: #fff; color: #000; }
+.kalendarz .dzien[aria-pressed="true"]::after { background: #000; }
+
+/* Gry pod paskiem: zwykły tekst z licznikiem, wybrana na jasnym tle */
+.filtry { display: flex; flex-wrap: wrap; gap: 2px; margin: 10px 0 0; }
+.filtry[hidden] { display: none; }
+.filtr {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 10px; border: 0; border-radius: 8px; cursor: pointer;
+  background: transparent; color: var(--pomoc); font: inherit; font-size: 13px; transition: background var(--czas), color var(--czas);
+}
+.filtr:hover { color: var(--tytul); }
+.filtr .licznik { color: #555; font-variant-numeric: tabular-nums; }
+.filtr[aria-pressed="true"] { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.filtr[aria-pressed="true"] .licznik { color: #999; }
+
+/* Sekcje dat: małe, szare, z licznikiem */
+#siatka h2.sekcja { margin: 26px 0 10px; font-size: 12px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: #8a8a8a; }
+#siatka > h2.sekcja:first-child { margin-top: 6px; }
+#siatka h2.sekcja .licznik { margin-left: 6px; font-weight: 400; color: #555; }
+#siatka h2.sekcja[hidden], #siatka .siatka[hidden] { display: none; }
+
+/* Kafelki: kadr z zaokrągleniem, pod nim gra, data i rozmiar; bez ramki karty */
+.karta.klip { padding: 0; overflow: visible; border: 0; border-radius: 12px; background: none; box-shadow: none; isolation: isolate; }
+.karta.klip::before { display: none; }
+.klip:hover { background: none; }
+.klip .obraz { margin: 0; border-radius: 12px; outline: 1px solid transparent; outline-offset: -1px; transition: outline-color var(--czas); }
+.klip:hover .obraz, .klip:focus-visible .obraz { outline-color: rgba(255, 255, 255, 0.35); }
+.klip:focus-visible { outline: none; }
+.klip.zaznaczony .obraz { outline: 2px solid #fff; outline-offset: -2px; }
+.klip.zaznaczony { background: none; }
+.klip img { transition: opacity var(--czas); }
+.klip .graj { display: none; }
+.klip .opis { padding: 8px 2px 0; }
+.klip h3 { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0 0 1px; font-size: 13.5px; font-weight: 500; }
 .klip .nazwa-klipu { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.klip .opis .pomoc { font-size: 12.5px; line-height: 1.4; color: rgba(255, 255, 255, 0.68); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.klip .graj { z-index: 1; background: rgba(0, 0, 0, 0.18); }
+.klip .opis .pomoc { font-size: 12px; line-height: 1.4; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Ikona gry z pliku .exe; zanim przyjdzie (albo gdy jej nie ma) — pierwsza litera na kolorze z nazwy */
 .ikona-gry {
-  position: relative; flex: none; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
-  overflow: hidden; background: hsl(var(--odcien, 0) 62% 46%); color: #fff; font-size: 11px; font-weight: 600;
+  position: relative; flex: none; width: 16px; height: 16px; border-radius: 4px; display: grid; place-items: center;
+  overflow: hidden; background: hsl(var(--odcien, 0) 62% 46%); color: #fff; font-size: 9px; font-weight: 600;
 }
 .ikona-gry::before { content: attr(data-litera); }
 .ikona-gry[hidden] { display: none; }
 .ikona-gry.z-obrazkiem { background: none; border-radius: 4px; }
 .ikona-gry.z-obrazkiem::before { content: none; }
 .ikona-gry img { width: 100%; height: 100%; object-fit: contain; opacity: 1; transform: none; }
-/* Prawy górny róg: znaczek niezapisanych zmian i długość */
-.klip .rog { position: absolute; top: 8px; right: 8px; z-index: 1; display: flex; align-items: center; gap: 6px; }
+/* Dolny prawy róg: znaczek niezapisanych zmian i długość */
+.klip .rog { position: absolute; right: 8px; bottom: 8px; z-index: 2; display: flex; align-items: center; gap: 6px; }
 .klip .rog .dlugosc, .klip .rog .znaczek-zmian { position: static; }
-.klip .dlugosc { padding: 2px 8px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.66); }
+.klip .dlugosc { padding: 1px 6px; border: 0; border-radius: 6px; font-size: 11.5px; font-variant-numeric: tabular-nums; background: rgba(0, 0, 0, 0.7); }
 .klip .dlugosc[hidden] { display: none; }
-.klip .zaznacz { z-index: 2; }
-
-/* Filtry gier nad listą klipów */
-.filtry { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 22px; }
-.filtry[hidden] { display: none; }
-.filtr {
-  display: inline-flex; align-items: center; gap: 8px; padding: 7px 14px; border-radius: 999px; cursor: pointer;
-  font-size: 13.5px; color: var(--tytul); border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(12, 12, 12, 0.8);
-  transition: background var(--czas), color var(--czas), border-color var(--czas);
+.klip .zaznacz { z-index: 3; }
+/* Gwiazdka: widać ją po najechaniu, a na ulubionym zawsze (żółta) */
+.klip .gwiazdka {
+  position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 28px; height: 28px;
+  border-radius: 8px; background: rgba(0, 0, 0, 0.55); color: #fff; cursor: pointer; opacity: 0; transition: opacity var(--czas), background var(--czas);
 }
-.filtr:hover { border-color: rgba(255, 255, 255, 0.28); }
-.filtr .licznik { font-size: 11.5px; color: var(--pomoc); font-variant-numeric: tabular-nums; }
-.filtr[aria-pressed="true"] { background: #fff; color: #000; border-color: #fff; font-weight: 500; }
-.filtr[aria-pressed="true"] .licznik { color: rgba(0, 0, 0, 0.55); }
-#siatka h2.sekcja[hidden], #siatka .siatka[hidden] { display: none; }
+.klip .gwiazdka svg { width: 15px; height: 15px; stroke-width: 1.8; }
+.klip:hover .gwiazdka, .klip .gwiazdka:focus-visible, .klip.ulubiony .gwiazdka { opacity: 1; }
+.klip .gwiazdka:hover { background: rgba(0, 0, 0, 0.8); }
+.klip.ulubiony .gwiazdka { color: #ffd24a; }
+.klip.ulubiony .gwiazdka svg { fill: #ffd24a; }
+.tryb-zaznaczania .klip:not(.ulubiony) .gwiazdka { display: none; }
+.gwiazdka-edytora[aria-pressed="true"] { color: #ffd24a; }
+.gwiazdka-edytora[aria-pressed="true"] svg { fill: #ffd24a; }
+/* Podgląd po najechaniu: klip gra bez dźwięku na miejscu kadru, kreska na dole to postęp */
+.klip video.podglad { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity var(--czas); }
+.klip.podglad-gra video.podglad { opacity: 1; }
+.klip .postep-podgladu {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 1; height: 2px; background: #fff;
+  transform: scaleX(0); transform-origin: left; opacity: 0;
+}
+.klip.podglad-gra .postep-podgladu { opacity: 1; }
+
+/* Szukanie nic nie znalazło */
+.nic-nie-pasuje { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 70px 20px; text-align: center; }
+.nic-nie-pasuje[hidden] { display: none; }
+.nic-nie-pasuje h2 { margin: 0; font-size: 20px; }
+.nic-nie-pasuje .przycisk { margin-top: 10px; }
 
 /* ---------- Edytor: układ „Studio” (1.5.8) ----------
    Edytor zajmuje całe okno (pod paskiem tytułu). Po lewej: pasek z powrotem do klipów, obraz (bierze całą

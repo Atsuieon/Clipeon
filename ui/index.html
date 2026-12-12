@@ -76,8 +76,44 @@
             <button class="przycisk drugorzedny" id="otworz-folder"></button>
           </div>
         </div>
-        <div class="filtry" id="filtry" role="toolbar" aria-label="Filtruj według gry" hidden></div>
+        <!-- Szukanie: gra (pole z listą gier), data i ulubione w jednym pasku, przyklejonym u góry przy przewijaniu -->
+        <div class="narzedzia" id="narzedzia" hidden>
+          <div class="ramka-narzedzi">
+            <div class="szukaj" id="szukaj-ramka">
+              <span class="lupa" id="lupa"></span>
+              <span class="plakietka-gry" id="plakietka-gry" hidden>
+                <span class="ikona-gry" id="plakietka-ikona" hidden></span><span id="plakietka-nazwa"></span>
+                <button type="button" id="plakietka-usun" aria-label="Pokaż wszystkie gry" title="Pokaż wszystkie gry"></button>
+              </span>
+              <input type="text" id="szukaj" placeholder="Szukaj gry…" autocomplete="off" spellcheck="false"
+                role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="lista-gier" aria-label="Szukaj gry">
+              <kbd class="skrot-szukania" id="skrot-szukania">Ctrl F</kbd>
+            </div>
+            <span class="kreska" aria-hidden="true"></span>
+            <button type="button" class="przycisk-narzedzi" id="przycisk-daty" aria-haspopup="dialog" aria-expanded="false"></button>
+            <span class="kreska" aria-hidden="true"></span>
+            <button type="button" class="przycisk-narzedzi" id="filtr-ulubione" aria-pressed="false"></button>
+          </div>
+          <div class="lista-gier" id="lista-gier" role="listbox" aria-label="Gry" hidden></div>
+          <div class="menu-daty" id="menu-daty" role="dialog" aria-label="Kiedy nagrane" hidden>
+            <div class="daty-szybkie" id="daty-szybkie"></div>
+            <div class="kalendarz">
+              <div class="kalendarz-gora">
+                <button type="button" class="przycisk ikonowy maly" id="miesiac-wstecz" aria-label="Poprzedni miesiąc"></button>
+                <span id="miesiac-nazwa"></span>
+                <button type="button" class="przycisk ikonowy maly" id="miesiac-dalej" aria-label="Następny miesiąc"></button>
+              </div>
+              <div class="kalendarz-dni" id="kalendarz-dni"></div>
+            </div>
+          </div>
+          <div class="filtry" id="filtry" role="toolbar" aria-label="Filtruj według gry" hidden></div>
+        </div>
         <div id="siatka"></div>
+        <div class="nic-nie-pasuje" id="nic-nie-pasuje" hidden>
+          <h2>Nic nie pasuje</h2>
+          <p class="pomoc" id="nic-nie-pasuje-opis">Zmień szukanie albo wyczyść filtry.</p>
+          <button type="button" class="przycisk drugorzedny" id="wyczysc-filtry">Wyczyść filtry</button>
+        </div>
         <div class="pasek-zaznaczenia" id="pasek-zaznaczenia" role="toolbar" aria-label="Zaznaczone klipy" hidden>
           <span id="ile-zaznaczonych"></span>
           <button class="przycisk drugorzedny" id="zaznacz-wszystko">Zaznacz wszystko</button>
@@ -488,6 +524,7 @@
           </div>
           <div class="naglowek-akcje">
             <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Przywraca cały klip, głośność 100%, bez kadru, ściszeń i rozmyć, MP4 bez zmiany rozmiaru"></button>
+            <button type="button" class="przycisk ikonowy gwiazdka-edytora" id="odtw-ulubiony" aria-pressed="false"></button>
             <button class="przycisk ikonowy" id="odtw-kopiuj"></button>
             <button class="przycisk ikonowy" id="odtw-folder"></button>
             <button class="przycisk ikonowy" id="odtw-usun"></button>
