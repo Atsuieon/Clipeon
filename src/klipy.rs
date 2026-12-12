@@ -237,14 +237,14 @@ pub fn miniatura(klip: &Path) -> Result<Miniatura, String> {
 /// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji), długość
 /// klipu w sekundach i nazwa gry z metadanych. Najpierw ostatnia klatka kluczowa (są co sekundę, a
 /// końcówka klipu to chwila, dla której go zapisano; jedna klatka kluczowa dekoduje się od ręki), a gdy
-/// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. ffmpeg idzie
-/// z niskim priorytetem, żeby nie zabrać gry procesora, i dostaje najwyżej `limit`: na wolnym albo
-/// zajętym komputerze dymek nie może czekać w nieskończoność — wtedy pokazuje się bez kadru.
+/// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. Zwykły priorytet
+/// (to ułamek sekundy pracy, a z niskim gra potrafiła go dusić przez sekundy) i najwyżej `limit`:
+/// na wolnym albo zajętym komputerze dymek nie może czekać w nieskończoność — wtedy jest bez kadru.
 pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64, String)> {
     let koniec = std::time::Instant::now() + limit;
     let filtr = format!("scale={szer}:{wys}:force_original_aspect_ratio=increase:flags=bilinear,crop={szer}:{wys},format=bgra");
     for poczatek in [&["-skip_frame", "nokey", "-sseof", "-2"][..], &["-ss", "0"][..]] {
-        let mut cmd = crate::ffmpeg::komenda_w_tle();
+        let mut cmd = crate::ffmpeg::komenda();
         cmd.args(["-hide_banner", "-nostdin"])
             .args(poczatek)
             .arg("-i")
@@ -295,7 +295,7 @@ fn piksele_kadru(bajty: &[u8], szer: i32, wys: i32) -> Option<Vec<u32>> {
     if szer <= 0 || wys <= 0 || bajty.len() != (szer * wys * 4) as usize {
         return None;
     }
-    Some(bajty.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect())
+    Some(crate::rysunek_dymka::piksele(bajty))
 }
 
 /// Nazwa gry z metadanych klipu: pole `title` opisane przed linią „Duration:”.

@@ -6,9 +6,17 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::time::Instant;
 
-/// Zapisuje klip i zwraca ścieżkę pliku. `audio` to nazwane ścieżki dźwięku (Gra, Mikrofon).
+/// Zapisany klip: plik i długość w sekundach.
+pub struct Zapisany {
+    pub plik: PathBuf,
+    pub sekundy: f64,
+}
+
+/// Zapisuje klip. `audio` to nazwane ścieżki dźwięku (Gra, Mikrofon).
 /// Przy dwóch klip dostaje trzy ścieżki: miks (pierwsza — odtwarzacze zwykle grają tylko ją),
-/// samą grę i sam mikrofon (do późniejszej zmiany głośności w edytorze).
+/// samą grę i sam mikrofon (do późniejszej zmiany głośności w edytorze). `podpis` = znak Clipeona
+/// w metadanych pliku (ustawienie „Podpis Clipeona w pliku”).
+#[allow(clippy::too_many_arguments)]
 pub fn zapisz(
     folder: &Path,
     przedrostek: &str,
@@ -17,7 +25,8 @@ pub fn zapisz(
     wideo: Vec<Pakiet>,
     audio: Vec<(&'static str, Vec<Pakiet>)>,
     gra: Option<String>,
-) -> Result<PathBuf, String> {
+    podpis: bool,
+) -> Result<Zapisany, String> {
     static ZAPIS: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _kolejka = ZAPIS.zablokuj();
     let start = Instant::now();
@@ -60,41 +69,37 @@ pub fn zapisz(
     let tymczasowy = plik.with_extension("mp4.tmp");
 
     // Dźwięk idzie przez małe pliki tymczasowe (ADTS), obraz przez stdin ffmpeg
-    let mut cmd = crate::ffmpeg::komenda();
-    cmd.args(["-hide_banner", "-loglevel", "error", "-n"])
-        .args(["-fflags", "+genpts", "-f", format_wideo, "-framerate", &fps.to_string(), "-i", "-"]);
-    let mut tymczasowe = Vec::new();
+    let nazwy: Vec<&str> = sciezki.iter().map(|(n, _, _)| *n).collect();
+    let mut wejscia = Vec::new();
     let wynik = (|| {
         for (i, (_, przesuniecie, sciezka)) in sciezki.iter().enumerate() {
             let tmp = std::env::temp_dir().join(format!("clipeon-{}-{poczatek}-{i}.aac", std::process::id()));
             let dane = sciezka.iter().map(|p| &p.dane[..]).collect::<Vec<_>>().concat();
             std::fs::write(&tmp, dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
             // Przesunięcie dźwięku względem pierwszej klatki obrazu (synchronizacja po QPC)
-            let przesuniecie = *przesuniecie as f64 / 1e7;
-            cmd.args(["-itsoffset", &format!("{przesuniecie:.6}"), "-f", "aac", "-i"]).arg(&tmp);
-            tymczasowe.push(tmp);
+            wejscia.push(crate::miks::Wejscie { plik: tmp, przesuniecie: *przesuniecie as f64 / 1e7 });
         }
-        cmd.args(["-map", "0:v", "-c:v", "copy"]);
-        let nazwy: Vec<&str> = sciezki.iter().map(|(n, _, _)| *n).collect();
-        mapuj_dzwiek(&mut cmd, &nazwy);
-        // Nazwa gry zostaje w metadanych pliku (biblioteka pokazuje ją przy klipie)
-        if let Some(g) = gra.as_deref().filter(|g| !g.is_empty()) {
-            cmd.args(["-metadata", &format!("title={g}")]);
-        }
-        cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
-        cmd.args(["-movflags", "+faststart", "-f", "mp4"]).arg(&tymczasowy).stdin(Stdio::piped());
-
-        let mut ffmpeg = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
-        let mut wejscie = ffmpeg.stdin.take().unwrap();
-        for p in wideo {
-            wejscie.write_all(&p.dane).map_err(|e| format!("Błąd przesyłania do ffmpeg: {e}"))?;
-        }
-        drop(wejscie);
-        let status = ffmpeg.wait().map_err(|e| e.to_string())?;
-        if status.success() { Ok(()) } else { Err(format!("ffmpeg zakończył się błędem: {status}")) }
+        let sklad = Sklad {
+            format_wideo,
+            fps,
+            wideo,
+            wejscia: &wejscia,
+            nazwy: &nazwy,
+            ramek_dzwieku: sciezki.iter().map(|(_, _, a)| a.len() as u64).collect(),
+            gra: gra.as_deref(),
+            podpis,
+            cel: &tymczasowy,
+        };
+        // Szybko: miks kodowany równolegle i plik zapisany za jednym razem. Gdyby coś poszło nie tak
+        // (np. zapora zablokowała lokalne gniazdo) — zwykły sposób, wolniejszy, ale sprawdzony.
+        sklad.zloz(true).or_else(|e| {
+            crate::dziennik::info(&format!("Szybki zapis klipu nie wyszedł ({e}) — zapisuję zwykłym sposobem"));
+            let _ = std::fs::remove_file(&tymczasowy);
+            sklad.zloz(false)
+        })
     })();
-    for t in &tymczasowe {
-        let _ = std::fs::remove_file(t);
+    for w in &wejscia {
+        let _ = std::fs::remove_file(&w.plik);
     }
     let wynik = wynik.and_then(|()| {
         std::fs::rename(&tymczasowy, &plik).map_err(|e| format!("Nie udało się nadać nazwy klipowi: {e}"))
@@ -109,15 +114,89 @@ pub fn zapisz(
     }
 
     let rozmiar = std::fs::metadata(&plik).map(|m| m.len()).unwrap_or(0);
+    let sekundy = wideo.len() as f64 / fps as f64;
     crate::dziennik::info(&format!(
         "Zapisano klip: {} ({:.1} s, {:.1} MB, ścieżek dźwięku: {}) w {:.2} s",
         plik.display(),
-        wideo.len() as f64 / fps as f64,
+        sekundy,
         rozmiar as f64 / 1e6,
         sciezki.len(),
         start.elapsed().as_secs_f64()
     ));
-    Ok(plik)
+    Ok(Zapisany { plik, sekundy })
+}
+
+/// Wszystko, czego ffmpeg potrzebuje do złożenia pliku klipu.
+struct Sklad<'a> {
+    format_wideo: &'a str,
+    fps: u32,
+    wideo: &'a [Pakiet],
+    wejscia: &'a [crate::miks::Wejscie],
+    nazwy: &'a [&'a str],
+    ramek_dzwieku: Vec<u64>,
+    gra: Option<&'a str>,
+    podpis: bool,
+    cel: &'a Path,
+}
+
+impl Sklad<'_> {
+    /// Składa plik. Szybko: miks w tle (`miks.rs`) i spis treści MP4 od razu na początku pliku
+    /// (`-moov_size`) — bez przepisywania całego pliku drugi raz, jak robi `+faststart`.
+    fn zloz(&self, szybko: bool) -> Result<(), String> {
+        let mut cmd = crate::ffmpeg::komenda();
+        cmd.args(["-hide_banner", "-loglevel", "error", "-n"])
+            .args(["-fflags", "+genpts", "-f", self.format_wideo, "-framerate", &self.fps.to_string(), "-i", "-"]);
+        for w in self.wejscia {
+            cmd.args(["-itsoffset", &format!("{:.6}", w.przesuniecie), "-f", "aac", "-i"]).arg(&w.plik);
+        }
+        let ramek_miksu = self.ramek_dzwieku.iter().copied().max().unwrap_or(0);
+        let miks = match self.wejscia {
+            [pierwsza, _, ..] if szybko => {
+                let m = crate::miks::uruchom(self.wejscia, ramek_miksu)?;
+                // Miks ma te same czasy co pierwsza ścieżka (jak filtr amix przy zwykłym zapisie)
+                cmd.args(["-itsoffset", &format!("{:.6}", pierwsza.przesuniecie), "-f", "aac", "-i", &m.adres]);
+                Some(m)
+            }
+            _ => None,
+        };
+        cmd.args(["-map", "0:v", "-c:v", "copy"]);
+        mapuj_dzwiek(&mut cmd, self.nazwy, miks.as_ref().map(|_| self.wejscia.len() + 1));
+        // Nazwa gry zostaje w metadanych pliku (biblioteka pokazuje ją przy klipie)
+        if let Some(g) = self.gra.filter(|g| !g.is_empty()) {
+            cmd.args(["-metadata", &format!("title={g}")]);
+        }
+        if self.podpis {
+            cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
+        }
+        if szybko {
+            let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + miks.as_ref().map_or(0, |_| ramek_miksu);
+            cmd.args(["-moov_size", &zapas_spisu(pakietow).to_string()]);
+        } else {
+            cmd.args(["-movflags", "+faststart"]);
+        }
+        cmd.args(["-f", "mp4"]).arg(self.cel).stdin(Stdio::piped());
+        let wynik = self.uruchom(cmd);
+        // Miks kończymy zawsze, także po błędzie — żaden proces nie zostaje w tle
+        let wynik_miksu = miks.map_or(Ok(()), crate::miks::Miks::zakoncz);
+        wynik.and(wynik_miksu)
+    }
+
+    fn uruchom(&self, mut cmd: std::process::Command) -> Result<(), String> {
+        let mut ffmpeg = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
+        let mut wejscie = ffmpeg.stdin.take().ok_or("brak wejścia ffmpeg")?;
+        let wyslano = self.wideo.iter().try_for_each(|p| wejscie.write_all(&p.dane));
+        drop(wejscie);
+        let status = ffmpeg.wait().map_err(|e| e.to_string())?;
+        wyslano.map_err(|e| format!("Błąd przesyłania do ffmpeg: {e}"))?;
+        if status.success() { Ok(()) } else { Err(format!("ffmpeg zakończył się błędem: {status}")) }
+    }
+}
+
+/// Miejsce na spis treści MP4 na początku pliku: ok. 10 bajtów na pakiet (rozmiar, położenie,
+/// klatki kluczowe), z ponad dwukrotnym zapasem. Za mało = ffmpeg kończy się błędem i plik składa
+/// się zwykłym sposobem. Nadmiar to pusta przestrzeń w pliku (przy minutowym klipie ok. 0,3 MB).
+fn zapas_spisu(pakietow: u64) -> u64 {
+    pakietow * 24 + 64 * 1024
 }
 
 /// Odcinki obrazu bez przerw: (czas pierwszej klatki, czas tuż po ostatniej, numer pierwszej klatki w pliku).
@@ -183,16 +262,22 @@ pub fn tytul_miksu(nazwy: &[&str]) -> &'static str {
 
 /// Jedna ścieżka jest kopiowana; przy kilku plik dostaje miks (pierwsza — odtwarzacze zwykle grają
 /// tylko ją) i wszystkie oryginalne bez ponownego kodowania (do zmiany głośności w edytorze).
-pub fn mapuj_dzwiek(cmd: &mut std::process::Command, nazwy: &[&str]) {
+/// `miks` = numer wejścia z gotowym miksem (szybki zapis klipu); bez niego miks liczy filtr amix.
+pub fn mapuj_dzwiek(cmd: &mut std::process::Command, nazwy: &[&str], miks: Option<usize>) {
     match nazwy.len() {
         0 => {}
         1 => {
             cmd.args(["-map", "1:a", "-c:a", "copy"]);
         }
         n => {
-            let wejscia: String = (1..=n).map(|i| format!("[{i}:a]")).collect();
-            cmd.args(["-filter_complex", &format!("{wejscia}amix=inputs={n}:duration=longest:normalize=0[a]")])
-                .args(["-map", "[a]", "-c:a:0", "aac", "-b:a:0", "160k"])
+            if let Some(m) = miks {
+                cmd.args(["-map", &format!("{m}:a"), "-c:a:0", "copy"]);
+            } else {
+                let wejscia: String = (1..=n).map(|i| format!("[{i}:a]")).collect();
+                cmd.args(["-filter_complex", &format!("{wejscia}amix=inputs={n}:duration=longest:normalize=0[a]")])
+                    .args(["-map", "[a]", "-c:a:0", "aac", "-b:a:0", "160k"]);
+            }
+            cmd
                 .args(["-metadata:s:a:0".to_string(), format!("title={}", tytul_miksu(nazwy))])
                 .args(["-metadata:s:a:0".to_string(), format!("handler_name={}", tytul_miksu(nazwy))])
                 .args(["-disposition:a:0", "default"]);
@@ -273,11 +358,15 @@ pub fn nowa_nazwa(folder: &Path, przedrostek: &str, znacznik: &str) -> PathBuf {
 
 #[cfg(test)]
 mod testy {
-    use super::{Pakiet, dlugosc_ramki_aac, dzwiek_do_obrazu, mapuj_dzwiek, miesiac, przerwy_w_obrazie, tytul_miksu};
+    use super::{Pakiet, dlugosc_ramki_aac, dzwiek_do_obrazu, mapuj_dzwiek, miesiac, przerwy_w_obrazie, tytul_miksu, zapas_spisu};
 
     fn argumenty(nazwy: &[&str]) -> String {
+        argumenty_z_miksem(nazwy, None)
+    }
+
+    fn argumenty_z_miksem(nazwy: &[&str], miks: Option<usize>) -> String {
         let mut cmd = std::process::Command::new("ffmpeg");
-        mapuj_dzwiek(&mut cmd, nazwy);
+        mapuj_dzwiek(&mut cmd, nazwy, miks);
         cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect::<Vec<_>>().join(" ")
     }
 
@@ -299,6 +388,23 @@ mod testy {
             assert!(trzy.contains(&format!("-map {wyj}:a -c:a:{wyj} copy -metadata:s:a:{wyj} title={n}")), "{trzy}");
         }
         assert_eq!(tytul_miksu(&["Gra", "Mikrofon"]), "Gra + mikrofon");
+    }
+
+    #[test]
+    fn gotowy_miks_jest_kopiowany_bez_filtra() {
+        // Miks zrobiony równolegle przychodzi jako wejście 4: bez amix, ta sama kolejność i nazwy ścieżek
+        let trzy = argumenty_z_miksem(&["Gra", "Discord i reszta", "Mikrofon"], Some(4));
+        assert!(!trzy.contains("amix"), "{trzy}");
+        assert!(trzy.starts_with("-map 4:a -c:a:0 copy"), "{trzy}");
+        assert!(trzy.contains("title=Wszystko razem"), "{trzy}");
+        assert!(trzy.contains("-map 3:a -c:a:3 copy -metadata:s:a:3 title=Mikrofon"), "{trzy}");
+    }
+
+    #[test]
+    fn zapas_na_spis_rosnie_z_dlugoscia_klipu() {
+        // 60 s: 3600 klatek + 3 ścieżki po ~2800 ramek ≈ 12 000 pakietów → spis ~126 KB musi się zmieścić
+        assert!(zapas_spisu(12_000) > 126 * 1024);
+        assert!(zapas_spisu(0) >= 64 * 1024);
     }
 
     fn pakiet(czas: i64) -> Pakiet {

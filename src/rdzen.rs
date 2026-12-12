@@ -65,10 +65,21 @@ pub struct Stan {
     pub skrot_znacznika_blad: Option<String>,
 }
 
+/// Zapisany klip do dymka: plik, długość, gra i kadr z chwili skrótu (BGRA, `rysunek_dymka::MINIATURA`;
+/// tylko gdy obraz idzie przez RAM — inaczej dymek bierze kadr z pliku).
+pub struct ZapisanyKlip {
+    pub plik: PathBuf,
+    pub sekundy: f64,
+    pub gra: String,
+    pub kadr: Option<Vec<u8>>,
+    /// Chwila skrótu (do dziennika: ile minęło do dymka)
+    pub od: Instant,
+}
+
 #[allow(clippy::large_enum_variant)]
 pub enum Zdarzenie {
     Stan(Stan),
-    Zapisano(PathBuf),
+    Zapisano(ZapisanyKlip),
     BladZapisu(String),
     /// Trwały alarm „Clipeon nie nagrywa” (Some) albo koniec problemu (None)
     Alarm(Option<String>),
@@ -898,32 +909,35 @@ impl Rdzen {
 
     /// Zapisuje bufor do MP4 w osobnym wątku; nagrywanie trwa dalej.
     pub fn zapisz_klip(&self) {
-        let (migawka, folder, brak_sesji, gra) = {
+        let od = Instant::now();
+        let (migawka, folder, brak_sesji, gra, podpis) = {
             let w = self.zamek();
             let migawka = w.sesja.as_ref().map(|s| {
                 let wideo = s.bufor_wideo.zablokuj().migawka();
                 let audio: Vec<_> =
                     s.bufory_audio.iter().map(|(n, b)| (*n, b.zablokuj().migawka())).collect();
-                (wideo, audio, s.format_wideo, s.wideo.fps, s.pulpit)
+                // Kadr do dymka z tej samej chwili co koniec klipu
+                let kadr = s.wideo.statystyki.kadr.zablokuj().clone();
+                (wideo, audio, s.format_wideo, s.wideo.fps, s.pulpit, kadr)
             });
             // Alt+F10 akurat w chwili wznawiania nagrywania: zapisujemy to, co zostało w buforze
             let migawka = migawka.or_else(|| {
                 w.zachowane.as_ref().filter(|_| !w.pauza && !w.czeka_na_gre).map(|z| {
                     let wideo = z.bufor_wideo.zablokuj().migawka();
                     let audio: Vec<_> = z.bufory_audio.iter().map(|(n, _, b)| (*n, b.zablokuj().migawka())).collect();
-                    (wideo, audio, z.format_wideo, z.fps, z.pulpit)
+                    (wideo, audio, z.format_wideo, z.fps, z.pulpit, None)
                 })
             });
-            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w))
+            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w), w.cfg.podpis_w_pliku)
         };
         let powiadom = self.powiadom.clone();
-        let Some((wideo, audio, format_wideo, fps, pulpit)) = migawka else {
+        let Some((wideo, audio, format_wideo, fps, pulpit, kadr)) = migawka else {
             powiadom(Zdarzenie::BladZapisu(brak_sesji));
             return;
         };
         let przedrostek = if pulpit { "Clipeon_Pulpit" } else { "Clipeon" };
-        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra) {
-            Ok(plik) => powiadom(Zdarzenie::Zapisano(plik)),
+        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra.clone(), podpis) {
+            Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, gra: gra.unwrap_or_default(), kadr, od })),
             Err(e) => {
                 crate::dziennik::blad(&format!("Nie udało się zapisać klipu: {e}"));
                 powiadom(Zdarzenie::BladZapisu(e));

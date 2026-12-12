@@ -48,6 +48,8 @@ pub struct Config {
     pub dzwiek_zapisu: bool,
     /// Dymek w prawym górnym rogu ekranu po zapisie klipu
     pub powiadomienie_zapisu: bool,
+    /// Znak „Clipped with Clipeon <wersja>” w metadanych klipów i filmów (pole „Komentarze” we właściwościach pliku)
+    pub podpis_w_pliku: bool,
     /// Sprzątanie: klipy starsze niż tyle dni idą do Kosza (0 = wyłączone)
     pub sprzatanie_dni: u32,
     /// Sprzątanie: folder klipów nie większy niż tyle GB (0 = wyłączone)
@@ -113,6 +115,7 @@ impl Default for Config {
             ikona_ustawiona: false,
             dzwiek_zapisu: true,
             powiadomienie_zapisu: true,
+            podpis_w_pliku: true,
             sprzatanie_dni: 0,
             sprzatanie_gb: 0,
             monitor: String::new(),

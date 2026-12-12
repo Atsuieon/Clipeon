@@ -603,7 +603,7 @@ fn zloz_segment(s: &Gotowy, gra: Option<&str>, rozdzialy: Option<&Path>, wyjscie
         cmd.args(["-f", "ffmetadata", "-i"]).arg(r);
     }
     cmd.args(["-map", "0:v", "-c:v", "copy"]);
-    crate::zapis::mapuj_dzwiek(&mut cmd, &s.nazwy());
+    crate::zapis::mapuj_dzwiek(&mut cmd, &s.nazwy(), None);
     if rozdzialy.is_some() {
         // Plik ze znacznikami jest ostatnim wejściem: za obrazem i ścieżkami dźwięku
         cmd.args(["-map_chapters", &(1 + s.audio.len()).to_string()]);

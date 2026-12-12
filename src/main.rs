@@ -27,6 +27,7 @@ mod ikony_gier;
 mod jezyk;
 mod karty;
 mod klipy;
+mod miks;
 mod odzyskiwanie;
 mod pamiec;
 mod png;
