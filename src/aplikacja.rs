@@ -751,13 +751,14 @@ fn usun_klip(rdzen: State<'_, Rdzen>, sciezka: PathBuf) -> Result<(), String> {
 async fn eksportuj(app: AppHandle, sciezka: PathBuf, zlecenie: crate::edycja::Zlecenie) -> Result<crate::edycja::Wynik, String> {
     let cfg = app.state::<Rdzen>().config();
     let klip = klipy::sprawdz_sciezke(&cfg.folder_klipow, &sciezka)?;
+    let podpis = cfg.podpis_w_pliku;
     let wynik = tauri::async_runtime::spawn_blocking(move || {
         let postep = |u: f64| {
             let _ = app.emit("postep", u);
         };
         // Wynik edycji zawsze w H.264 — odtworzy go każdy komunikator i przeglądarka
         let enkoder = crate::enkodery::do_eksportu();
-        crate::edycja::eksportuj(&klip, &zlecenie, enkoder, &postep)
+        crate::edycja::eksportuj(&klip, &zlecenie, enkoder, podpis, &postep)
     })
     .await
     .map_err(|e| e.to_string())??;

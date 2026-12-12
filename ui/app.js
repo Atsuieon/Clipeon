@@ -3161,6 +3161,7 @@ const POLA = [
   ["tylko-gra", "tylko_gra", "tak"],
   ["glos", "glos", "tak"],
   ["glos-czulosc", "glos_czulosc", "liczba"],
+  ["podpis-w-pliku", "podpis_w_pliku", "tak"],
 ];
 
 function wpiszPola(c) {
@@ -3329,7 +3330,7 @@ const NAZWY_USTAWIEN = {
   ikona_przy_zegarze: "Ikona przy zegarze", sprawdzaj_aktualizacje: "Sprawdzanie nowej wersji", animowane_tlo: "Animowane tło",
   kolorowy_napis: "Napis z cząsteczek", enkoder: "Format wideo", metoda_przechwytywania: "Sposób przechwytywania obrazu",
   skrot: "Skrót do zapisania klipu", skrot_filmu: "Skrót do nagrywania filmu", skrot_znacznika: "Skrót znacznika w filmie",
-  glos: "Zapisz klip głosem", glos_czulosc: "Czułość komendy głosowej",
+  glos: "Zapisz klip głosem", glos_czulosc: "Czułość komendy głosowej", podpis_w_pliku: "Podpis Clipeona w pliku",
   jezyk: "Język", tylko_gra: "Nagrywaj tylko grę", folder_klipow: "Gdzie zapisywać klipy",
   sprzatanie_dni: "Usuwanie starych klipów", sprzatanie_gb: "Limit miejsca na klipy", autostart: "Uruchamianie razem z Windows",
 };

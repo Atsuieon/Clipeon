@@ -65,11 +65,18 @@ pub struct Obraz {
     pub enkoder: &'static str,
 }
 
-/// Opis filmu na dysku (film.json).
+/// Opis filmu na dysku (film.json): czas startu (nazwa pliku), gra i znak Clipeona w metadanych.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct OpisFilmu {
     znacznik: String,
     gra: Option<String>,
+    /// Ustawienie „Podpis Clipeona w pliku” z chwili startu filmu (filmy sprzed 1.6.1: tak)
+    #[serde(default = "podpis_domyslnie")]
+    podpis: bool,
+}
+
+fn podpis_domyslnie() -> bool {
+    true
 }
 
 /// Opis segmentu na dysku (s{nr}.json): parametry obrazu i nazwy ścieżek dźwięku.
@@ -142,9 +149,8 @@ pub struct Wynik {
 pub struct Film {
     folder: PathBuf,
     tmp: PathBuf,
-    znacznik: String,
+    opis: OpisFilmu,
     start: Instant,
-    gra: Option<String>,
     segmenty: Vec<Segment>,
     wspolne: Arc<Wspolne>,
     /// Czasy znaczników (zegar QPC, jak pakiety)
@@ -153,7 +159,7 @@ pub struct Film {
 
 impl Film {
     /// Zaczyna film: sprawdza miejsce na dysku i zakłada folder plików tymczasowych.
-    pub fn nowy(folder: &Path, gra: Option<String>) -> Result<Film, String> {
+    pub fn nowy(folder: &Path, gra: Option<String>, podpis: bool) -> Result<Film, String> {
         std::fs::create_dir_all(folder).map_err(|e| format!("Nie mogę utworzyć {}: {e}", folder.display()))?;
         if crate::zapis::wolne_miejsce(folder).is_some_and(|w| w < MIEJSCE_NA_START) {
             return Err(format!(
@@ -164,13 +170,13 @@ impl Film {
         let znacznik = crate::zapis::znacznik_czasu();
         let tmp = folder.join(FOLDER_TMP).join(&znacznik);
         std::fs::create_dir_all(&tmp).map_err(|e| format!("Nie mogę utworzyć {}: {e}", tmp.display()))?;
-        zapisz_json(&tmp.join(OPIS_FILMU), &OpisFilmu { znacznik: znacznik.clone(), gra: gra.clone() })?;
+        let opis = OpisFilmu { znacznik, gra, podpis };
+        zapisz_json(&tmp.join(OPIS_FILMU), &opis)?;
         Ok(Film {
             folder: folder.to_path_buf(),
             tmp,
-            znacznik,
+            opis,
             start: Instant::now(),
-            gra,
             segmenty: Vec::new(),
             wspolne: Arc::default(),
             znaczniki: Vec::new(),
@@ -286,8 +292,7 @@ impl Film {
         }
         let sekundy: f64 = gotowe.iter().map(|g| g.klatki as f64 / tempo(g)).sum();
         let szybki_start = self.wspolne.bajty.load(Ordering::Relaxed) < SZYBKI_START_DO;
-        let gra = self.gra.as_deref().filter(|g| !g.is_empty());
-        let pliki = zloz(&self.folder, &self.tmp, &self.znacznik, gra, &gotowe, &self.znaczniki, szybki_start)?;
+        let pliki = zloz(&self.folder, &self.tmp, &self.opis, &gotowe, &self.znaczniki, szybki_start)?;
         self.posprzataj();
         crate::dziennik::info(&format!(
             "Zapisano film: {} ({:.0} s, części: {}, znaczniki: {}) w {:.1} s",
@@ -321,18 +326,18 @@ fn zapisz_json(plik: &Path, wartosc: &impl serde::Serialize) -> Result<(), Strin
 
 /// Składa gotowe segmenty w pliki MP4 w folderze miesiąca: grupa zgodnych segmentów = jeden plik.
 /// Wspólne dla zakończonego filmu i filmu odzyskanego po awarii.
-fn zloz(folder: &Path, tmp: &Path, znacznik: &str, gra: Option<&str>, gotowe: &[Gotowy], znaczniki: &[i64], szybki_start: bool) -> Result<Vec<PathBuf>, String> {
-    let folder_miesiaca = folder.join(crate::zapis::miesiac(znacznik));
+fn zloz(folder: &Path, tmp: &Path, opis: &OpisFilmu, gotowe: &[Gotowy], znaczniki: &[i64], szybki_start: bool) -> Result<Vec<PathBuf>, String> {
+    let folder_miesiaca = folder.join(crate::zapis::miesiac(&opis.znacznik));
     std::fs::create_dir_all(&folder_miesiaca).map_err(|e| format!("Nie mogę utworzyć {}: {e}", folder_miesiaca.display()))?;
     let grupy = grupuj(gotowe);
     let pozycje = pozycje_znacznikow(gotowe, &grupy, znaczniki);
     let mut pliki = Vec::new();
     for (nr, (grupa, znaczniki)) in grupy.into_iter().zip(&pozycje).enumerate() {
         let segmenty = &gotowe[grupa];
-        let plik = crate::zapis::nowa_nazwa(&folder_miesiaca, PRZEDROSTEK, znacznik);
+        let plik = crate::zapis::nowa_nazwa(&folder_miesiaca, PRZEDROSTEK, &opis.znacznik);
         // Jak przy klipach: najpierw plik tymczasowy, nazwa docelowa dopiero po udanym zapisie
         let tymczasowy = plik.with_extension("mp4.tmp");
-        let wynik = zloz_grupe(tmp, nr, segmenty, gra, znaczniki, &tymczasowy, szybki_start)
+        let wynik = zloz_grupe(tmp, nr, segmenty, opis, znaczniki, &tymczasowy, szybki_start)
             .and_then(|()| std::fs::rename(&tymczasowy, &plik).map_err(|e| format!("Nie udało się nadać nazwy filmowi: {e}")));
         if let Err(e) = wynik {
             let _ = std::fs::remove_file(&tymczasowy);
@@ -352,7 +357,7 @@ fn zloz(folder: &Path, tmp: &Path, znacznik: &str, gra: Option<&str>, gotowe: &[
 
 /// Jeden plik wynikowy z grupy zgodnych segmentów (kilka segmentów: każdy do MP4, potem sklejenie).
 /// `znaczniki` to sekundy od początku tego pliku (trafiają do niego jako rozdziały).
-fn zloz_grupe(tmp: &Path, nr: usize, segmenty: &[Gotowy], gra: Option<&str>, znaczniki: &[f64], wyjscie: &Path, szybki_start: bool) -> Result<(), String> {
+fn zloz_grupe(tmp: &Path, nr: usize, segmenty: &[Gotowy], opis: &OpisFilmu, znaczniki: &[f64], wyjscie: &Path, szybki_start: bool) -> Result<(), String> {
     let rozdzialy = if znaczniki.is_empty() {
         None
     } else {
@@ -362,7 +367,7 @@ fn zloz_grupe(tmp: &Path, nr: usize, segmenty: &[Gotowy], gra: Option<&str>, zna
         Some(plik)
     };
     if let [jeden] = segmenty {
-        return zloz_segment(jeden, gra, rozdzialy.as_deref(), wyjscie, szybki_start);
+        return zloz_segment(jeden, Some(opis), rozdzialy.as_deref(), wyjscie, szybki_start);
     }
     let mut lista = String::new();
     for (i, s) in segmenty.iter().enumerate() {
@@ -382,7 +387,7 @@ fn zloz_grupe(tmp: &Path, nr: usize, segmenty: &[Gotowy], gra: Option<&str>, zna
         cmd.args(["-map_chapters", "1"]);
     }
     opisz_sciezki(&mut cmd, &segmenty[0].nazwy());
-    wykonaj(dokoncz(cmd, gra, wyjscie, szybki_start))
+    wykonaj(dokoncz(cmd, Some(opis), wyjscie, szybki_start))
 }
 
 /// Znaczniki (czasy QPC) jako sekundy w każdym pliku wynikowym (plik = grupa kolejnych segmentów).
@@ -589,8 +594,9 @@ fn opisz_sciezki(cmd: &mut std::process::Command, nazwy: &[&str]) {
 }
 
 /// Jeden segment -> MP4: obraz bez ponownego kodowania, dźwięk przesunięty względem pierwszej klatki.
-/// `rozdzialy` = plik FFMETADATA ze znacznikami (None = bez znaczników).
-fn zloz_segment(s: &Gotowy, gra: Option<&str>, rozdzialy: Option<&Path>, wyjscie: &Path, szybki_start: bool) -> Result<(), String> {
+/// `rozdzialy` = plik FFMETADATA ze znacznikami (None = bez znaczników); `opis` = metadane pliku
+/// (None przy częściach do sklejenia — metadane dostaje dopiero cały plik).
+fn zloz_segment(s: &Gotowy, opis: Option<&OpisFilmu>, rozdzialy: Option<&Path>, wyjscie: &Path, szybki_start: bool) -> Result<(), String> {
     let mut cmd = crate::ffmpeg::komenda();
     cmd.args(["-hide_banner", "-loglevel", "error", "-y"])
         .args(["-fflags", "+genpts", "-f", s.obraz.format, "-framerate", &format!("{:.6}", tempo(s)), "-i"])
@@ -608,7 +614,7 @@ fn zloz_segment(s: &Gotowy, gra: Option<&str>, rozdzialy: Option<&Path>, wyjscie
         // Plik ze znacznikami jest ostatnim wejściem: za obrazem i ścieżkami dźwięku
         cmd.args(["-map_chapters", &(1 + s.audio.len()).to_string()]);
     }
-    wykonaj(dokoncz(cmd, gra, wyjscie, szybki_start))
+    wykonaj(dokoncz(cmd, opis, wyjscie, szybki_start))
 }
 
 /// Ile klatek na sekundę ma obraz segmentu. Surowy strumień nie niesie czasu klatek, więc ffmpeg rozkłada je
@@ -627,12 +633,14 @@ fn tempo(s: &Gotowy) -> f64 {
     if (zmierzone / ustawione - 1.0).abs() > 0.5 { ustawione } else { zmierzone }
 }
 
-/// Wspólna końcówka polecenia: nazwa gry w metadanych, szybki start, plik wyjściowy.
-fn dokoncz(mut cmd: std::process::Command, gra: Option<&str>, wyjscie: &Path, szybki_start: bool) -> std::process::Command {
-    if let Some(g) = gra {
-        cmd.args(["-metadata", &format!("title={g}")]);
+/// Wspólna końcówka polecenia: metadane (nazwa gry, znak Clipeona), szybki start, plik wyjściowy.
+fn dokoncz(mut cmd: std::process::Command, opis: Option<&OpisFilmu>, wyjscie: &Path, szybki_start: bool) -> std::process::Command {
+    if let Some(o) = opis {
+        if let Some(g) = o.gra.as_deref().filter(|g| !g.is_empty()) {
+            cmd.args(["-metadata", &format!("title={g}")]);
+        }
+        cmd.args(crate::ffmpeg::podpis(o.podpis));
     }
-    cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
     if szybki_start {
         cmd.args(["-movflags", "+faststart"]);
     }
@@ -711,8 +719,7 @@ pub fn odzyskaj(tmp: &Path) -> Result<Wynik, String> {
         std::fs::read_to_string(tmp.join(ZNACZNIKI)).unwrap_or_default().lines().filter_map(|l| l.trim().parse().ok()).collect();
     let rozmiar: u64 = std::fs::read_dir(tmp).map(|w| w.flatten().filter_map(|w| w.metadata().ok()).map(|m| m.len()).sum()).unwrap_or(0);
     let sekundy = gotowe.iter().map(|g| g.klatki as f64 / tempo(g)).sum();
-    let gra = opis.gra.as_deref().filter(|g| !g.is_empty());
-    let pliki = zloz(folder, tmp, &opis.znacznik, gra, &gotowe, &znaczniki, rozmiar < SZYBKI_START_DO)?;
+    let pliki = zloz(folder, tmp, &opis, &gotowe, &znaczniki, rozmiar < SZYBKI_START_DO)?;
     posprzataj(tmp);
     crate::dziennik::info(&format!("Odzyskano przerwany film: {} ({sekundy:.0} s, części: {})", pliki[0].display(), pliki.len()));
     Ok(Wynik { pliki, sekundy })
@@ -950,7 +957,7 @@ mod testy {
     #[test]
     fn segment_zaczyna_sie_od_klatki_kluczowej_a_dzwiek_od_obrazu() {
         let folder = std::env::temp_dir().join(format!("clipeon-test-film-{}", std::process::id()));
-        let mut film = Film::nowy(&folder, None).unwrap();
+        let mut film = Film::nowy(&folder, None, true).unwrap();
         let (wideo, gra, mik) = (Bufor::nowy(30), Bufor::nowy(30), Bufor::nowy(30));
         // W buforze jest już obraz: klatka kluczowa w 1000 ms, potem dwie zwykłe; dźwięk od 900 ms co 20 ms
         for (ms, klucz) in [(0, true), (500, false), (1000, true), (1017, false), (1033, false)] {
@@ -1033,7 +1040,7 @@ mod testy {
     #[test]
     fn przerwany_film_da_sie_odczytac_z_dysku() {
         let folder = std::env::temp_dir().join(format!("clipeon-test-film-awaria-{}", std::process::id()));
-        let mut film = Film::nowy(&folder, Some("Gra testowa".into())).unwrap();
+        let mut film = Film::nowy(&folder, Some("Gra testowa".into()), false).unwrap();
         let (wideo, gra, mik) = (Bufor::nowy(30), Bufor::nowy(30), Bufor::nowy(30));
         film.dodaj_segment(obraz("h264"), &wideo, &[("Gra", gra.clone()), ("Mikrofon", mik.clone())]).unwrap();
         // Wątki zapisują w tle — czekamy, aż plik pojawi się na dysku
@@ -1060,7 +1067,7 @@ mod testy {
         assert_eq!(std::fs::read(&s.wideo).unwrap().len(), 2);
         assert_eq!(std::fs::read_to_string(film.tmp.join(ZNACZNIKI)).unwrap().lines().count(), 1);
         let opis: OpisFilmu = serde_json::from_str(&std::fs::read_to_string(film.tmp.join(OPIS_FILMU)).unwrap()).unwrap();
-        assert_eq!((opis.znacznik.as_str(), opis.gra.as_deref()), (film.znacznik.as_str(), Some("Gra testowa")));
+        assert_eq!((opis.znacznik.as_str(), opis.gra.as_deref(), opis.podpis), (film.opis.znacznik.as_str(), Some("Gra testowa"), false));
         // Po nieudanej próbie odzyskania folder nie wraca na listę
         std::fs::write(film.tmp.join(PROBA_ODZYSKANIA), "").unwrap();
         assert!(przerwane(&folder).is_empty());
@@ -1101,7 +1108,7 @@ mod testy {
     #[test]
     fn segment_bez_obrazu_jest_pomijany() {
         let folder = std::env::temp_dir().join(format!("clipeon-test-film-pusty-{}", std::process::id()));
-        let mut film = Film::nowy(&folder, None).unwrap();
+        let mut film = Film::nowy(&folder, None, true).unwrap();
         let (wideo, gra) = (Bufor::nowy(30), Bufor::nowy(30));
         film.dodaj_segment(obraz("h264"), &wideo, &[("Gra", gra.clone())]).unwrap();
         // Tylko zwykłe klatki (bez kluczowej) i dźwięk: z tego nie da się zrobić filmu

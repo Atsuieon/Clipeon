@@ -983,7 +983,7 @@ impl Rdzen {
                 Err(brak_sesji(&w, "nagrać film"))
             } else {
                 let gra = nazwa_do_klipu(&w);
-                Film::nowy(&w.cfg.folder_klipow, gra).and_then(|mut f| {
+                Film::nowy(&w.cfg.folder_klipow, gra, w.cfg.podpis_w_pliku).and_then(|mut f| {
                     let s = w.sesja.as_ref().unwrap();
                     f.dodaj_segment(s.obraz(), &s.bufor_wideo, &s.bufory_audio)?;
                     w.film = Some(f);

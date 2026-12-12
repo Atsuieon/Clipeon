@@ -165,9 +165,7 @@ impl Sklad<'_> {
         if let Some(g) = self.gra.filter(|g| !g.is_empty()) {
             cmd.args(["-metadata", &format!("title={g}")]);
         }
-        if self.podpis {
-            cmd.args(["-metadata", &crate::ffmpeg::znak_clipeona()]);
-        }
+        cmd.args(crate::ffmpeg::podpis(self.podpis));
         if szybko {
             let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + miks.as_ref().map_or(0, |_| ramek_miksu);
             cmd.args(["-moov_size", &zapas_spisu(pakietow).to_string()]);

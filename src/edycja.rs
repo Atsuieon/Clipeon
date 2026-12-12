@@ -266,14 +266,15 @@ pub fn uruchom_z_postepem(mut cmd: std::process::Command, args: &[String], dlugo
     }
 }
 
-/// Wykonuje zlecenie i zwraca ścieżkę wyniku. `postep` dostaje wartości 0..1.
-pub fn eksportuj(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dyn Fn(f64)) -> Result<Wynik, String> {
-    let sciezka = eksportuj_plik(zrodlo, z, nazwa_enkodera, postep)?;
+/// Wykonuje zlecenie i zwraca ścieżkę wyniku. `postep` dostaje wartości 0..1, `podpis` = znak Clipeona
+/// w metadanych wyniku (ustawienie „Podpis Clipeona w pliku”).
+pub fn eksportuj(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, podpis: bool, postep: &dyn Fn(f64)) -> Result<Wynik, String> {
+    let sciezka = eksportuj_plik(zrodlo, z, nazwa_enkodera, podpis, postep)?;
     let rozmiar = std::fs::metadata(&sciezka).map(|m| m.len()).unwrap_or(0);
     Ok(Wynik { sciezka, rozmiar })
 }
 
-fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dyn Fn(f64)) -> Result<PathBuf, String> {
+fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, podpis: bool, postep: &dyn Fn(f64)) -> Result<PathBuf, String> {
     // koniec = 0 oznacza „do końca klipu”; zakres przycinamy do prawdziwej długości pliku
     let info = crate::klipy::info(zrodlo)?;
     let pelna = info.dlugosc;
@@ -319,6 +320,7 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, postep: &dy
     // Najpierw do pliku tymczasowego, żeby przerwany eksport nie zostawił połowy klipu
     let tymczasowy = plik_tymczasowy(&wynik);
     let wyjscie = |args: &mut Vec<String>| {
+        args.extend(crate::ffmpeg::podpis(podpis));
         args.extend(["-movflags".into(), "+faststart".into(), "-f".into(), "mp4".into()]);
         args.push(tymczasowy.to_string_lossy().into_owned());
     };

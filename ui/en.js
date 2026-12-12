@@ -102,6 +102,8 @@ window.SLOWNIK_EN = {
   "Desktop Duplication — najlżejszy": "Desktop Duplication — lightest",
   "Desktop Duplication przez RAM — bez ramki, odporny na zmiany ekranu": "Desktop Duplication via RAM — no border, survives screen changes",
   "Tryb zgodności": "Compatibility mode",
+  "Podpis Clipeona w pliku": "Clipeon tag in the file",
+  "Dopisuje do klipu „Clipped with Clipeon” (widać to we właściwościach pliku). Wyłącz, jeśli nie chcesz.": "Adds “Clipped with Clipeon” to the clip (you can see it in the file properties). Turn it off if you don't want it.",
   "Zgłaszanie problemów": "Reporting problems",
   "Kopiuje opis sprzętu, ustawień i ostatnich zdarzeń. Nic nie jest wysyłane automatycznie.": "Copies a description of your hardware, settings and recent events. Nothing is sent automatically.",
   "· by": "· by",
