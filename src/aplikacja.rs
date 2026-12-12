@@ -212,13 +212,14 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
     let cfg = app.try_state::<Rdzen>().map(|r| r.config()).unwrap_or_default();
     match z {
         Zdarzenie::Stan(s) => pokaz_stan(app, &s),
-        Zdarzenie::Zapisano(plik) => {
-            if cfg.dzwiek_zapisu {
-                crate::dzwiek::zagraj();
-            }
+        Zdarzenie::Zapisano(klip) => {
+            let plik = klip.plik.clone();
             if cfg.powiadomienie_zapisu {
                 let opis = dlugosc_slowami(f64::from(cfg.bufor_sekundy));
-                pokaz_dymek_klipu(app, &plik, "Klip zapisany", &wybierz(format!("Ostatnie {opis}"), format!("Last {opis}")), None);
+                let zapas = wybierz(format!("Ostatnie {opis}"), format!("Last {opis}"));
+                pokaz_dymek_klipu(app, &plik, "Klip zapisany", &zapas, Dymek::Klip(klip), cfg.dzwiek_zapisu);
+            } else if cfg.dzwiek_zapisu {
+                crate::dzwiek::zagraj();
             }
             let _ = app.emit("klip-zapisany", plik);
             // Po zapisie pilnujemy limitów folderu (jeśli sprzątanie jest włączone)
@@ -292,13 +293,10 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
             pokaz_dymek(app, &tytul, &opis, false, false);
         }
         Zdarzenie::FilmZapisany { plik, sekundy, czesci } => {
-            if cfg.dzwiek_zapisu {
-                crate::dzwiek::zagraj();
-            }
             let czesci_slowo = t("części");
             let opis = if czesci > 1 { format!("{}, {czesci_slowo}: {czesci}", dlugosc_slowami(sekundy)) } else { dlugosc_slowami(sekundy) };
             // Plik to pierwsza część filmu — długość na kadrze bierzemy z całości
-            pokaz_dymek_klipu(app, &plik, "Film zapisany", &opis, Some((sekundy, czesci > 1)));
+            pokaz_dymek_klipu(app, &plik, "Film zapisany", &opis, Dymek::Film { sekundy, czesci: czesci > 1 }, cfg.dzwiek_zapisu);
             let _ = app.emit("film-zapisany", plik);
         }
         Zdarzenie::FilmOdzyskany { plik, sekundy, czesci } => {
@@ -376,20 +374,51 @@ fn pokaz_dymek_z_klikiem(app: &AppHandle, tytul: &str, opis: &str, blad: bool, t
     std::thread::spawn(move || crate::powiadomienie::pokaz(miejsce, &tytul, &opis, blad, trwaly, klik, None));
 }
 
-/// Najdłużej, ile dymek po zapisie czeka na kadr z klipu; potem pokazuje się bez niego.
+/// Najdłużej, ile dymek po zapisie czeka na kadr z pliku; potem pokazuje się bez niego.
 const CZEKANIE_NA_KADR: std::time::Duration = std::time::Duration::from_millis(2500);
 
-/// Dymek po zapisie klipu albo filmu: kadr z pliku z jego długością, tytuł i nazwa gry (w trybie
-/// pulpitu „Pulpit”). `zapas` to opis na wypadek, gdyby kadru nie dało się wyciągnąć — wtedy dymek
-/// jest samym tekstem. `film` = (długość całego filmu, czy ma kilka części): plik to wtedy tylko
-/// pierwsza część, więc długość bierzemy stąd, a przy kilku częściach `zapas` stoi też pod kadrem.
-fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas: &str, film: Option<(f64, bool)>) {
+/// Co pokazuje dymek po zapisie.
+enum Dymek {
+    /// Klip: długość, gra i (na drogach przez RAM) kadr z chwili skrótu — wtedy dymek nie czyta pliku
+    Klip(crate::rdzen::ZapisanyKlip),
+    /// Film: długość całości (plik to tylko pierwsza część) i czy ma kilka części
+    Film { sekundy: f64, czesci: bool },
+}
+
+/// Dymek po zapisie klipu albo filmu: kadr z długością, tytuł i nazwa gry (w trybie pulpitu „Pulpit”).
+/// Kadr klipu jest zwykle gotowy w pamięci; inaczej ffmpeg wyciąga go z pliku. `zapas` to opis na
+/// wypadek, gdyby kadru nie było — wtedy dymek jest samym tekstem; przy filmie z kilkoma częściami
+/// stoi też pod kadrem.
+fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas: &str, dymek: Dymek, dzwiek: bool) {
+    let zagraj = move || {
+        if dzwiek {
+            crate::dzwiek::zagraj();
+        }
+    };
     let zamowienie = crate::powiadomienie::zamow();
-    let Some(miejsce) = miejsce_dymka(app) else { return };
+    let Some(miejsce) = miejsce_dymka(app) else { return zagraj() };
     let (plik, tytul, zapas, app) = (plik.to_path_buf(), t(tytul), t(zapas), app.clone());
     std::thread::spawn(move || {
         let (szer, wys) = crate::powiadomienie::rozmiar_kadru(miejsce.skala);
-        let kadr = klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR);
+        let z_pamieci = match &dymek {
+            Dymek::Klip(k) => k.kadr.as_ref().and_then(|mini| {
+                let mut piksele = Vec::new();
+                crate::rysunek_dymka::zmniejsz(mini, crate::rysunek_dymka::MINIATURA, (szer as u32, wys as u32), &mut piksele);
+                (!piksele.is_empty()).then(|| (crate::rysunek_dymka::piksele(&piksele), k.sekundy, k.gra.clone()))
+            }),
+            Dymek::Film { .. } => None,
+        };
+        let kadr = z_pamieci.or_else(|| klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR));
+        // Dźwięk razem z dymkiem (także gdy dymek okaże się nieaktualny — plik i tak jest zapisany)
+        zagraj();
+        let od = match &dymek {
+            Dymek::Klip(k) => Some(k.od),
+            Dymek::Film { .. } => None,
+        };
+        let film = match dymek {
+            Dymek::Film { sekundy, czesci } => Some((sekundy, czesci)),
+            Dymek::Klip(_) => None,
+        };
         // W czasie wyciągania kadru przyszedł nowszy dymek (kolejny zapis, błąd) — ten jest już nieaktualny
         if !crate::powiadomienie::aktualny(zamowienie) {
             return;
@@ -412,6 +441,9 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         let sekundy = film.map_or(sekundy, |(s, _)| s);
         let kadr = crate::powiadomienie::Kadr { piksele, szer, wys, dlugosc: crate::powiadomienie::czas(sekundy) };
         crate::powiadomienie::pokaz(miejsce, &tytul, &opis, false, false, Some(klik), Some(kadr));
+        if let Some(od) = od {
+            crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie", od.elapsed().as_secs_f64()));
+        }
     });
 }
 
@@ -611,6 +643,12 @@ fn zapisz_ustawienia(app: AppHandle, rdzen: State<'_, Rdzen>, mut cfg: Config, a
     wynik.map_err(|e| format!("Ustawienia zapisane, ale nie udało się zmienić autostartu: {e}"))
 }
 
+/// Czy zapis ustawień z okna zacznie nagrywanie od nowa (ostatnie sekundy z bufora przepadną).
+#[tauri::command]
+fn zmienia_nagrywanie(rdzen: State<'_, Rdzen>, cfg: Config) -> bool {
+    rdzen.zmienia_nagrywanie(&cfg)
+}
+
 #[tauri::command]
 async fn wybierz_folder(app: AppHandle) -> Option<String> {
     app.dialog().file().set_title("Folder klipów").blocking_pick_folder().map(|f| f.to_string())
@@ -714,18 +752,26 @@ fn usun_klip(rdzen: State<'_, Rdzen>, sciezka: PathBuf) -> Result<(), String> {
     klipy::usun(&klip)
 }
 
+/// Gwiazdka przy klipie: ulubione klipy da się odfiltrować, a sprzątanie ich nie rusza.
+#[tauri::command]
+fn ustaw_ulubiony(rdzen: State<'_, Rdzen>, sciezka: PathBuf, ulubiony: bool) -> Result<(), String> {
+    let klip = klipy::sprawdz_sciezke(&rdzen.config().folder_klipow, &sciezka)?;
+    crate::ulubione::ustaw(&klip, ulubiony)
+}
+
 /// Przycięcie i/lub kompresja klipu. Postęp idzie zdarzeniem "postep" (0..1).
 #[tauri::command]
 async fn eksportuj(app: AppHandle, sciezka: PathBuf, zlecenie: crate::edycja::Zlecenie) -> Result<crate::edycja::Wynik, String> {
     let cfg = app.state::<Rdzen>().config();
     let klip = klipy::sprawdz_sciezke(&cfg.folder_klipow, &sciezka)?;
+    let podpis = cfg.podpis_w_pliku;
     let wynik = tauri::async_runtime::spawn_blocking(move || {
         let postep = |u: f64| {
             let _ = app.emit("postep", u);
         };
         // Wynik edycji zawsze w H.264 — odtworzy go każdy komunikator i przeglądarka
         let enkoder = crate::enkodery::do_eksportu();
-        crate::edycja::eksportuj(&klip, &zlecenie, enkoder, &postep)
+        crate::edycja::eksportuj(&klip, &zlecenie, enkoder, podpis, &postep)
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -973,6 +1019,8 @@ pub fn uruchom() {
             pokaz_w_folderze,
             kopiuj_klip,
             usun_klip,
+            ustaw_ulubiony,
+            zmienia_nagrywanie,
             otworz_folder,
             eksportuj,
             przeciagnij,

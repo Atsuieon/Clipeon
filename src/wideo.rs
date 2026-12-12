@@ -182,6 +182,9 @@ pub struct Statystyki {
     pub sprawdzenia_obrazu: AtomicU64,
     /// Od ilu milisekund wysyłany obraz jest bez przerwy całkiem czarny (0 = coś na nim widać)
     pub czarny_ms: AtomicU64,
+    /// Mała kopia ostatnio wysłanej klatki (BGRA, `rysunek_dymka::MINIATURA`), odświeżana przy sprawdzaniu
+    /// jasności — dymek „Klip zapisany” ma kadr od razu, bez wyciągania go z pliku. Tylko drogi przez RAM.
+    pub kadr: Mutex<Option<Vec<u8>>>,
 }
 
 /// Co widać w nagrywanym obrazie (sprawdza wątek taktujący dróg przez RAM).
@@ -729,6 +732,7 @@ fn watek_taktujacy(
         .name("wideo-takt".into())
         .spawn(move || {
             let mut moja = vec![0u8; (rozmiar.0 * rozmiar.1 * 4) as usize];
+            let mut miniatura = Vec::new();
             let mut n: u32 = 0;
             // Okno 1 s: ile taktów się spóźniło; 5 s z rzędu ponad 10% = enkoder nie nadąża
             let (mut spoznione_w_oknie, mut zle_sekundy) = (0u32, 0u32);
@@ -771,6 +775,13 @@ fn watek_taktujacy(
                     let ms = czarny_od.map_or(0, |t| (t.elapsed().as_millis() as u64).max(1));
                     statystyki.czarny_ms.store(ms, Ordering::Relaxed);
                     dolicz(&statystyki.sprawdzenia_obrazu, 1);
+                    // Kadr do dymka: liczymy poza blokadą, pod blokadą tylko zamiana buforów
+                    crate::rysunek_dymka::zmniejsz(&moja, rozmiar, crate::rysunek_dymka::MINIATURA, &mut miniatura);
+                    let mut kadr = statystyki.kadr.zablokuj();
+                    match kadr.as_mut() {
+                        Some(k) => std::mem::swap(k, &mut miniatura),
+                        None => *kadr = Some(std::mem::take(&mut miniatura)),
+                    }
                 }
                 if wejscie.write_all(&moja).is_err() {
                     return; // ffmpeg nie żyje; wątek czytający zgłosi błąd

@@ -72,6 +72,12 @@ impl Bufor {
         }
     }
 
+    /// Nowa długość bufora (zmiana w ustawieniach bez restartu nagrywania). Krótszy bufor odcina
+    /// najstarsze pakiety przy następnym pakiecie, dłuższy zbiera więcej od teraz.
+    pub fn ustaw_dlugosc(&mut self, sekundy: u32) {
+        self.dlugosc = sekundy as i64 * 10_000_000;
+    }
+
     /// Dodaje pakiet i usuwa najstarsze, ale zawsze tak, żeby bufor zaczynał się od klatki
     /// kluczowej i obejmował co najmniej `dlugosc` (czyli klip ma >= N sekund).
     pub fn dodaj(&mut self, pakiet: Pakiet) {
@@ -169,6 +175,25 @@ mod testy {
         assert!(dlugosc >= 2 * 10_000_000 - 1_000_000, "{dlugosc}");
         assert!(dlugosc <= 3 * 10_000_000);
         assert_eq!(m[0].czas, 30_000_000);
+    }
+
+    #[test]
+    fn zmiana_dlugosci_bez_restartu() {
+        let mut b = Bufor::pusty(4);
+        for i in 0..60 {
+            b.dodaj(p(i * 100, i % 10 == 0));
+        }
+        assert_eq!(b.migawka()[0].czas, 10_000_000);
+        // Krótszy: stare pakiety odpadają przy następnym pakiecie
+        b.ustaw_dlugosc(2);
+        b.dodaj(p(6000, true));
+        assert_eq!(b.migawka()[0].czas, 40_000_000);
+        // Dłuższy: nic nie znika, bufor rośnie od teraz
+        b.ustaw_dlugosc(10);
+        for i in 61..90 {
+            b.dodaj(p(i * 100, i % 10 == 0));
+        }
+        assert_eq!(b.migawka()[0].czas, 40_000_000);
     }
 
     #[test]

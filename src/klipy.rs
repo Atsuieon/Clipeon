@@ -18,6 +18,8 @@ pub struct Klip {
     /// Gra albo program z metadanych klipu, jeśli biblioteka już ją zna (z pamięci miniatur);
     /// pusta, gdy klipu jeszcze nie oglądała albo klip nie ma nazwy gry
     pub gra: String,
+    /// Gwiazdka w bibliotece (`ulubione.rs`)
+    pub ulubiony: bool,
 }
 
 #[derive(Serialize)]
@@ -41,6 +43,10 @@ pub fn lista(folder: &Path) -> Vec<Klip> {
         }
     }
     klipy.sort_by_key(|k| std::cmp::Reverse(k.czas_ms));
+    let ulubione = crate::ulubione::wszystkie();
+    for k in &mut klipy {
+        k.ulubiony = ulubione.contains(&k.nazwa);
+    }
     klipy
 }
 
@@ -66,7 +72,7 @@ fn zbierz(folder: &Path, klipy: &mut Vec<Klip>) {
             .unwrap_or_default()
             .trim()
             .to_string();
-        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra });
+        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra, ulubiony: false });
     }
 }
 
@@ -237,14 +243,14 @@ pub fn miniatura(klip: &Path) -> Result<Miniatura, String> {
 /// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji), długość
 /// klipu w sekundach i nazwa gry z metadanych. Najpierw ostatnia klatka kluczowa (są co sekundę, a
 /// końcówka klipu to chwila, dla której go zapisano; jedna klatka kluczowa dekoduje się od ręki), a gdy
-/// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. ffmpeg idzie
-/// z niskim priorytetem, żeby nie zabrać gry procesora, i dostaje najwyżej `limit`: na wolnym albo
-/// zajętym komputerze dymek nie może czekać w nieskończoność — wtedy pokazuje się bez kadru.
+/// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. Zwykły priorytet
+/// (to ułamek sekundy pracy, a z niskim gra potrafiła go dusić przez sekundy) i najwyżej `limit`:
+/// na wolnym albo zajętym komputerze dymek nie może czekać w nieskończoność — wtedy jest bez kadru.
 pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64, String)> {
     let koniec = std::time::Instant::now() + limit;
     let filtr = format!("scale={szer}:{wys}:force_original_aspect_ratio=increase:flags=bilinear,crop={szer}:{wys},format=bgra");
     for poczatek in [&["-skip_frame", "nokey", "-sseof", "-2"][..], &["-ss", "0"][..]] {
-        let mut cmd = crate::ffmpeg::komenda_w_tle();
+        let mut cmd = crate::ffmpeg::komenda();
         cmd.args(["-hide_banner", "-nostdin"])
             .args(poczatek)
             .arg("-i")
@@ -295,7 +301,7 @@ fn piksele_kadru(bajty: &[u8], szer: i32, wys: i32) -> Option<Vec<u32>> {
     if szer <= 0 || wys <= 0 || bajty.len() != (szer * wys * 4) as usize {
         return None;
     }
-    Some(bajty.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect())
+    Some(crate::rysunek_dymka::piksele(bajty))
 }
 
 /// Nazwa gry z metadanych klipu: pole `title` opisane przed linią „Duration:”.
@@ -382,7 +388,7 @@ pub fn w_uzyciu(p: &Path) -> bool {
     W_UZYCIU.zablokuj().contains(&klucz_uzycia(p))
 }
 
-/// Przenosi klip do Kosza (da się go przywrócić) i usuwa jego miniaturę.
+/// Przenosi klip do Kosza (da się go przywrócić) i usuwa jego miniaturę oraz gwiazdkę.
 pub fn usun(klip: &Path) -> Result<(), String> {
     if w_uzyciu(klip) {
         return Err("Ten klip jest właśnie zapisywany w nowej wersji — spróbuj za chwilę".into());
@@ -396,7 +402,11 @@ pub fn usun(klip: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(folder.join(format!("{k}.duch.png"))); // sprzed 1.5.8
         let _ = std::fs::remove_file(folder.join(format!("{k}.szary.png")));
     }
-    trash::delete(klip).map_err(|e| format!("Nie udało się przenieść klipu do Kosza: {e}"))
+    trash::delete(klip).map_err(|e| format!("Nie udało się przenieść klipu do Kosza: {e}"))?;
+    if let Err(e) = crate::ulubione::ustaw(klip, false) {
+        crate::dziennik::blad(&e);
+    }
+    Ok(())
 }
 
 /// Otwiera Eksplorator z zaznaczonym plikiem albo sam folder.

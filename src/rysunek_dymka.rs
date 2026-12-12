@@ -38,6 +38,44 @@ pub fn rozmiar_kadru(s: f32) -> (i32, i32) {
     ((KADR.0 * s).round() as i32, (KADR.1 * s).round() as i32)
 }
 
+/// Rozmiar kadru trzymanego w pamięci do dymka: tyle, ile dymek potrzebuje przy skali ekranu 300%.
+pub const MINIATURA: (u32, u32) = (336, 189);
+
+/// Zmniejsza obraz BGRA `(w, h)` do `(szer, wys)` i wypełnia nim cały kadr (nadmiar po bokach albo
+/// u góry i dołu odpada, jak `force_original_aspect_ratio=increase` + `crop` w ffmpeg). Piksel wyniku to
+/// średnia 2×2 próbek źródła: wystarczająco gładko jak na miniaturę, a koszt nie zależy od rozdzielczości.
+pub fn zmniejsz(zrodlo: &[u8], (w, h): (u32, u32), (szer, wys): (u32, u32), wynik: &mut Vec<u8>) {
+    wynik.clear();
+    if w == 0 || h == 0 || szer == 0 || wys == 0 || zrodlo.len() < (w * h * 4) as usize {
+        return;
+    }
+    let skala = (w as f32 / szer as f32).min(h as f32 / wys as f32);
+    let (x0, y0) = ((w as f32 - szer as f32 * skala) / 2.0, (h as f32 - wys as f32 * skala) / 2.0);
+    let probka = |p: u32, poczatek: f32, przesuniecie: f32, granica: u32| ((poczatek + (p as f32 + przesuniecie) * skala) as u32).min(granica - 1);
+    wynik.reserve((szer * wys * 4) as usize);
+    for y in 0..wys {
+        let wiersze = [probka(y, y0, 0.25, h), probka(y, y0, 0.75, h)];
+        for x in 0..szer {
+            let kolumny = [probka(x, x0, 0.25, w), probka(x, x0, 0.75, w)];
+            let mut suma = [0u32; 3];
+            for sy in wiersze {
+                for sx in kolumny {
+                    let i = ((sy * w + sx) * 4) as usize;
+                    for (s, k) in suma.iter_mut().zip(&zrodlo[i..i + 3]) {
+                        *s += *k as u32;
+                    }
+                }
+            }
+            wynik.extend_from_slice(&[(suma[0] / 4) as u8, (suma[1] / 4) as u8, (suma[2] / 4) as u8, 255]);
+        }
+    }
+}
+
+/// Piksele BGRA jako 0x00RRGGBB (format kadru dymka).
+pub fn piksele(bgra: &[u8]) -> Vec<u32> {
+    bgra.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect()
+}
+
 /// Długość do plakietki na kadrze: „0:30”, „12:05”, „1:02:05”.
 pub fn czas(sekundy: f64) -> String {
     let s = sekundy.max(0.0).round() as u64;
@@ -268,6 +306,25 @@ pub fn rysuj_pasek(piksele: &mut [u32], podstawa: &[u32], u: &Uklad, akcent: [u8
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn zmniejsz_wypelnia_kadr_i_odcina_boki() {
+        // Obraz 32×9: lewa i prawa ćwiartka czerwona, środek niebieski. Kadr 16:9 bierze tylko środek.
+        let (w, h) = (32u32, 9u32);
+        let mut obraz = Vec::new();
+        for _ in 0..h {
+            for x in 0..w {
+                obraz.extend_from_slice(if (8..24).contains(&x) { &[255, 0, 0, 255] } else { &[0, 0, 255, 255] });
+            }
+        }
+        let mut wynik = Vec::new();
+        zmniejsz(&obraz, (w, h), (16, 9), &mut wynik);
+        assert_eq!(wynik.len(), 16 * 9 * 4);
+        assert!(piksele(&wynik).iter().all(|&p| p == 0x0000_00FF), "do kadru weszły odcięte boki");
+        // Złe dane wejściowe: pusty wynik zamiast paniki
+        zmniejsz(&obraz[..10], (w, h), (16, 9), &mut wynik);
+        assert!(wynik.is_empty());
+    }
 
     const ZIELONY: [u8; 3] = [52, 211, 153];
 

@@ -111,10 +111,12 @@ pub fn to_blokada(opis: &str) -> bool {
     opis.contains(ZNAK_BLOKADY)
 }
 
-/// Znak w metadanych każdego klipu i filmu (pole „Komentarze” we właściwościach pliku): czym go nagrano.
-/// Przycięte i zmniejszone kopie dziedziczą go z oryginału (ffmpeg przepisuje metadane pliku).
-pub fn znak_clipeona() -> String {
-    format!("comment=Clipped with Clipeon {}", env!("CARGO_PKG_VERSION"))
+/// Znak Clipeona w metadanych pliku (pole „Komentarze” we właściwościach pliku: czym go nagrano) albo,
+/// przy wyłączonym ustawieniu „Podpis Clipeona w pliku”, pusty komentarz — kasuje też znak, który plik
+/// odziedziczyłby po oryginale (przycięta kopia starszego klipu).
+pub fn podpis(wlaczony: bool) -> [String; 2] {
+    let wartosc = if wlaczony { format!("comment=Clipped with Clipeon {}", env!("CARGO_PKG_VERSION")) } else { "comment=".into() };
+    ["-metadata".into(), wartosc]
 }
 
 /// Nowe polecenie ffmpeg z ukrytym oknem konsoli.

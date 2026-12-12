@@ -48,6 +48,8 @@ pub struct Config {
     pub dzwiek_zapisu: bool,
     /// Dymek w prawym górnym rogu ekranu po zapisie klipu
     pub powiadomienie_zapisu: bool,
+    /// Znak „Clipped with Clipeon <wersja>” w metadanych klipów i filmów (pole „Komentarze” we właściwościach pliku)
+    pub podpis_w_pliku: bool,
     /// Sprzątanie: klipy starsze niż tyle dni idą do Kosza (0 = wyłączone)
     pub sprzatanie_dni: u32,
     /// Sprzątanie: folder klipów nie większy niż tyle GB (0 = wyłączone)
@@ -113,6 +115,7 @@ impl Default for Config {
             ikona_ustawiona: false,
             dzwiek_zapisu: true,
             powiadomienie_zapisu: true,
+            podpis_w_pliku: true,
             sprzatanie_dni: 0,
             sprzatanie_gb: 0,
             monitor: String::new(),
@@ -167,6 +170,17 @@ impl Config {
 
     pub fn aktywny_bitrate(&self) -> u32 {
         if self.pulpit() { self.bitrate_pulpitu_mbps } else { self.bitrate_mbps }
+    }
+
+    /// Czy nowe ustawienia zmieniają to, co i jak się nagrywa (obraz, jakość, dźwięk) — wtedy nagrywanie
+    /// zaczyna się od nowa. Reszta (folder, dźwięk zapisu, dymek, skróty, długość bufora, wygląd…) działa
+    /// bez restartu, a ostatnie sekundy w buforze zostają.
+    pub fn zmienia_nagrywanie(&self, nowy: &Config) -> bool {
+        (self.fps, self.bitrate_mbps, self.fps_pulpitu, self.bitrate_pulpitu_mbps) != (nowy.fps, nowy.bitrate_mbps, nowy.fps_pulpitu, nowy.bitrate_pulpitu_mbps)
+            || (&self.enkoder, &self.metoda_przechwytywania, &self.monitor, &self.monitor_pulpitu)
+                != (&nowy.enkoder, &nowy.metoda_przechwytywania, &nowy.monitor, &nowy.monitor_pulpitu)
+            || (self.dzwiek_systemowy, self.dzwiek_osobno, self.mikrofon, self.tylko_gra) != (nowy.dzwiek_systemowy, nowy.dzwiek_osobno, nowy.mikrofon, nowy.tylko_gra)
+            || (&self.mikrofon_urzadzenie, &self.tryb, &self.gra) != (&nowy.mikrofon_urzadzenie, &nowy.tryb, &nowy.gra)
     }
 
     fn sciezka() -> Result<PathBuf, String> {
@@ -287,6 +301,29 @@ impl Config {
 #[cfg(test)]
 mod testy {
     use super::{Config, TRYB_PULPIT};
+
+    #[test]
+    fn restart_tylko_przy_zmianie_nagrywania() {
+        let stary = Config::default();
+        let zmien = |f: fn(&mut Config)| {
+            let mut c = stary.clone();
+            f(&mut c);
+            stary.zmienia_nagrywanie(&c)
+        };
+        // Bez restartu: bufor zostaje
+        assert!(!zmien(|c| c.bufor_sekundy = 90));
+        assert!(!zmien(|c| c.folder_klipow = "D:/Klipy".into()));
+        assert!(!zmien(|c| c.skrot = "Alt+F11".into()));
+        assert!(!zmien(|c| c.podpis_w_pliku = false));
+        assert!(!zmien(|c| c.powiadomienie_zapisu = false));
+        assert!(!zmien(|c| c.glos = true));
+        // Z restartem: inny obraz, jakość albo dźwięk
+        assert!(zmien(|c| c.fps = 120));
+        assert!(zmien(|c| c.bitrate_mbps += 5));
+        assert!(zmien(|c| c.mikrofon = !c.mikrofon));
+        assert!(zmien(|c| c.metoda_przechwytywania = "potok".into()));
+        assert!(zmien(|c| c.monitor = "DISPLAY2".into()));
+    }
 
     #[test]
     fn pulpit_nie_czeka_na_gre() {

@@ -27,6 +27,7 @@ mod ikony_gier;
 mod jezyk;
 mod karty;
 mod klipy;
+mod miks;
 mod odzyskiwanie;
 mod pamiec;
 mod png;
@@ -45,6 +46,7 @@ mod schowek;
 mod skrot;
 mod sprzatanie;
 mod system;
+mod ulubione;
 mod wideo;
 #[cfg_attr(not(windows), path = "macos/zasobnik.rs")]
 mod zasobnik;

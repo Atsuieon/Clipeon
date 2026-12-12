@@ -39,6 +39,9 @@ const IKONY = {
   rozmycie: '<path d="M12 22a7 7 0 0 0 7-7c0-2-1-3.9-3-5.5s-3.5-4-4-6.5c-.5 2.5-2 4.9-4 6.5C6 11.1 5 13 5 15a7 7 0 0 0 7 7z"/>',
   nagraj: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3.5" fill="currentColor"/>',
   stop: '<rect width="12" height="12" x="6" y="6" rx="2" fill="currentColor"/>',
+  gwiazdka: '<path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/>',
+  lupa: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  kalendarz: '<rect width="18" height="16" x="3" y="5" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   film: '<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>',
 };
 const ikona = (n) => `<svg class="ikona" viewBox="0 0 24 24" aria-hidden="true">${IKONY[n]}</svg>`;
@@ -555,6 +558,10 @@ async function wczytajKlipy() {
   $("biblioteka-tytul").textContent = filmy ? "Filmy" : "Klipy";
   $("pusto-tytul").textContent = filmy ? "Brak filmów" : "Brak klipów";
   kolejkaMiniatur = [];
+  zatrzymajPodglad();
+  zamknijListeGier();
+  zamknijMenuDaty();
+  $("szukaj").value = filtr().tekst;
   // Zaznaczenie przeżywa odświeżenie listy (bez klipów, których już nie ma)
   kolejnosc = klipy;
   const istniejace = new Set(klipy.map((k) => k.sciezka));
@@ -563,11 +570,8 @@ async function wczytajKlipy() {
   kontener.replaceChildren();
   let siatka = null;
   let sekcja = null;
-  const suma = klipy.reduce((a, k) => a + k.rozmiar, 0);
-  $("podsumowanie").textContent = klipy.length
-    ? `${klipy.length} ${odmiana(klipy.length)} · ${formatMB(suma)}`
-    : "";
   $("pusto").hidden = klipy.length > 0;
+  $("narzedzia").hidden = klipy.length === 0;
   if (cfg) opiszPustaListe();
   else $("pusto-tekst").textContent = "";
 
@@ -578,24 +582,31 @@ async function wczytajKlipy() {
       sekcja = nazwaSekcji;
       const naglowek = document.createElement("h2");
       naglowek.className = "sekcja";
-      naglowek.textContent = sekcja;
+      const nazwa = document.createElement("span");
+      nazwa.textContent = sekcja;
+      const licznik = document.createElement("span");
+      licznik.className = "licznik";
+      naglowek.append(nazwa, licznik);
       siatka = document.createElement("div");
       siatka.className = "siatka";
       kontener.append(naglowek, siatka);
     }
     const karta = document.createElement("button");
     karta.className = "karta klip";
-    // Wariant B (1.5.6): kadr na całym kafelku, na dole napis z ikoną gry, data i rozmiar
+    // 1.6.1: kadr, pod nim gra z ikoną, data i rozmiar; gwiazdka w prawym górnym rogu, długość w dolnym
     karta.innerHTML = `
       <div class="obraz"><img alt=""><span class="graj">${ikona("graj")}</span>
         <span class="zaznacz" role="checkbox" aria-checked="false" aria-label="Zaznacz" tabindex="-1">${ikona("ptaszek")}</span>
+        <span class="gwiazdka" role="button" aria-pressed="false" tabindex="-1">${ikona("gwiazdka")}</span>
         <span class="rog"><span class="znaczek-zmian" hidden></span><span class="dlugosc" hidden></span></span></div>
       <div class="opis"><h3><span class="ikona-gry" hidden></span><span class="nazwa-klipu"></span></h3><p class="pomoc"></p></div>`;
     karta.title = klip.nazwa;
     opiszKafelek(karta, klip);
+    odswiezGwiazdke(karta, klip);
     karta.dataset.sciezka = klip.sciezka;
     karta.addEventListener("click", (e) => {
       if (poPrzeciaganiu) return;
+      if (e.target.closest(".gwiazdka")) return przelaczUlubiony(klip);
       // Ctrl: przełącz, Shift: zakres od ostatnio klikniętego, a gdy coś jest zaznaczone — zwykły klik też zaznacza
       if (e.ctrlKey || e.metaKey) przelaczZaznaczenie(klip);
       else if (e.shiftKey && kotwica) zaznaczZakres(kotwica, klip);
@@ -604,6 +615,8 @@ async function wczytajKlipy() {
       kotwica = e.shiftKey ? kotwica : klip;
     });
     przeciagalny(karta, () => klip.sciezka);
+    karta.addEventListener("pointerenter", () => zaplanujPodglad(karta, klip));
+    karta.addEventListener("pointerleave", zatrzymajPodglad);
     karta.addEventListener("contextmenu", (e) => {
       e.preventDefault();
       pokazMenu(e.clientX, e.clientY, klip);
@@ -660,67 +673,495 @@ function ikonaGry(nazwa, znak) {
   });
 }
 
-let filtrGry = "";
+// ---------- Szukanie w bibliotece: gra, data i ulubione (osobno w Klipach i w Filmach) ----------
+// Wszystkie filtry działają naraz. Gry: przy kilku — pigułki z każdą grą; przy wielu (np. 100) — pięć
+// ostatnio granych i „+ N gier”, a cała lista rozwija się pod polem szukania i zawęża przy pisaniu.
+// Wybrana gra staje się plakietką w polu.
 
-/** Przyciski filtrów nad listą (Wszystkie / gry / Pulpit / Inne) i ukrycie klipów spoza wybranej grupy. */
-function odswiezFiltry() {
-  const karty = [...document.querySelectorAll("#siatka .karta.klip")];
-  const ile = new Map();
-  for (const k of karty) ile.set(k.dataset.grupa, (ile.get(k.dataset.grupa) || 0) + 1);
-  // Najpierw gry od najczęstszej, na końcu Pulpit i Inne
-  const koniec = (g) => (g === "Pulpit" ? 1 : g === "Inne" ? 2 : 0);
-  const grupy = [...ile.keys()].sort((a, b) => koniec(a) - koniec(b) || ile.get(b) - ile.get(a) || a.localeCompare(b));
-  if (!ile.has(filtrGry)) filtrGry = "";
-  const pasek = $("filtry");
-  // Filtry mają sens dopiero, gdy jest z czego wybierać
-  pasek.hidden = grupy.length < 2;
-  pasek.replaceChildren(
-    ...[["", karty.length], ...grupy.map((g) => [g, ile.get(g)])].map(([g, n]) => {
-      const b = document.createElement("button");
-      b.className = "filtr";
-      b.dataset.grupa = g;
-      b.setAttribute("aria-pressed", String(g === filtrGry));
-      const nazwa = document.createElement("span");
-      nazwa.textContent = g || "Wszystkie";
-      const licznik = document.createElement("span");
-      licznik.className = "licznik";
-      licznik.textContent = n;
-      b.append(nazwa, licznik);
-      return b;
-    }),
-  );
-  if (pasek.hidden) filtrGry = "";
-  pokazGrupe();
+const nowyFiltr = () => ({ gra: "", tekst: "", data: "zawsze", dzien: "", ulubione: false });
+const filtry = { klipy: nowyFiltr(), filmy: nowyFiltr() };
+const filtr = () => filtry[biblioteka];
+/** Do tylu grup pigułki pokazują wszystko; przy większej liczbie — 5 ostatnio granych i „+ N gier”. */
+const MAKS_PIGULEK = 6;
+const DZIEN_MS = 86400000;
+
+const poczatekDnia = (ms) => {
+  const d = new Date(ms);
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+};
+const kluczDnia = (ms) => {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+};
+const zawiera = (tekst, fraza) => tekst.toLocaleLowerCase().includes(fraza.toLocaleLowerCase());
+
+/** Czy klip mieści się w wybranym czasie (dzisiaj, ostatnie 7 / 30 dni, jeden dzień z kalendarza). */
+function pasujeData(klip, f) {
+  if (f.data === "dzien") return kluczDnia(klip.czas_ms) === f.dzien;
+  const dni = { dzisiaj: 1, 7: 7, 30: 30 }[f.data];
+  return !dni || klip.czas_ms >= poczatekDnia(Date.now()) - (dni - 1) * DZIEN_MS;
 }
 
-/** Ukrywa kafelki spoza wybranej gry (i sekcje dat, w których nic nie zostało). */
-function pokazGrupe() {
-  for (const k of document.querySelectorAll("#siatka .karta.klip")) k.hidden = !!filtrGry && k.dataset.grupa !== filtrGry;
+/** Czy klip przechodzi przez filtry (bez daty, gdy `bezDaty` — kalendarz pokazuje dni z takimi klipami). */
+function pasuje(klip, f = filtr(), bezDaty = false) {
+  if (f.gra && grupaKlipu(klip) !== f.gra) return false;
+  // Wpisany tekst bez wybranej gry: klipy, których gra (albo program przy pulpicie) go zawiera
+  const fraza = f.tekst.trim();
+  if (!f.gra && fraza && !zawiera(`${grupaKlipu(klip)} ${klip.gra}`, fraza)) return false;
+  if (f.ulubione && !klip.ulubiony) return false;
+  return bezDaty || pasujeData(klip, f);
+}
+
+/** Grupy klipów zakładki (gry, Pulpit, Inne): liczba klipów i czas ostatniego. */
+function grupyKlipow() {
+  const grupy = new Map();
+  for (const k of kolejnosc) {
+    const nazwa = grupaKlipu(k);
+    const g = grupy.get(nazwa) || { nazwa, ile: 0, ostatni: 0, gra: k.pulpit ? "" : k.gra };
+    g.ile++;
+    g.ostatni = Math.max(g.ostatni, k.czas_ms);
+    grupy.set(nazwa, g);
+  }
+  return [...grupy.values()];
+}
+// Pulpit i Inne na końcu listy, gry przed nimi
+const naKoncu = (nazwa) => (nazwa === "Pulpit" ? 1 : nazwa === "Inne" ? 2 : 0);
+
+function odmianaGier(n) {
+  if (n === 1) return "1 gra";
+  const r = n % 10, s = n % 100;
+  return r >= 2 && r <= 4 && (s < 12 || s > 14) ? `${n} gry` : `${n} gier`;
+}
+
+/** Pigułki gier pod polem szukania i ukrycie klipów, które nie pasują. */
+function odswiezFiltry() {
+  const f = filtr();
+  const grupy = grupyKlipow();
+  if (f.gra && !grupy.some((g) => g.nazwa === f.gra)) f.gra = "";
+  const duzo = grupy.length > MAKS_PIGULEK;
+  const widoczne = duzo
+    ? [...grupy].sort((a, b) => b.ostatni - a.ostatni).slice(0, MAKS_PIGULEK - 1)
+    : [...grupy].sort((a, b) => naKoncu(a.nazwa) - naKoncu(b.nazwa) || b.ile - a.ile || a.nazwa.localeCompare(b.nazwa));
+  const pigulka = (grupa, napis, ile) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "filtr";
+    b.dataset.grupa = grupa;
+    const nazwa = document.createElement("span");
+    nazwa.textContent = napis;
+    const licznik = document.createElement("span");
+    licznik.className = "licznik";
+    licznik.textContent = ile;
+    b.append(nazwa, licznik);
+    return b;
+  };
+  const pasek = $("filtry");
+  // Pigułki mają sens dopiero, gdy jest z czego wybierać
+  pasek.hidden = grupy.length < 2;
+  pasek.replaceChildren(pigulka("", "Wszystkie", kolejnosc.length), ...widoczne.map((g) => pigulka(g.nazwa, g.nazwa, g.ile)));
+  if (duzo) {
+    const wiecej = document.createElement("button");
+    wiecej.type = "button";
+    wiecej.className = "filtr wiecej";
+    wiecej.textContent = `+ ${odmianaGier(grupy.length - widoczne.length)}`;
+    pasek.append(wiecej);
+  }
+  pokazPasujace();
+}
+
+/** Ukrywa kafelki, które nie pasują (i puste sekcje dat); liczniki, podsumowanie i przyciski od nowa. */
+function pokazPasujace() {
+  const f = filtr();
+  const pasujace = kolejnosc.filter((k) => pasuje(k, f));
+  const widoczne = new Set(pasujace.map((k) => k.sciezka));
+  for (const k of document.querySelectorAll("#siatka .karta.klip")) k.hidden = !widoczne.has(k.dataset.sciezka);
   for (const siatka of document.querySelectorAll("#siatka .siatka")) {
-    const pusta = !siatka.querySelector(".karta.klip:not([hidden])");
-    siatka.hidden = pusta;
-    siatka.previousElementSibling.hidden = pusta;
+    const ile = siatka.querySelectorAll(".karta.klip:not([hidden])").length;
+    const naglowek = siatka.previousElementSibling;
+    siatka.hidden = naglowek.hidden = ile === 0;
+    naglowek.querySelector(".licznik").textContent = ile;
   }
-  for (const b of $("filtry").children) b.setAttribute("aria-pressed", String(b.dataset.grupa === filtrGry));
-  // Podsumowanie pod tytułem liczy to, co widać
-  const widoczne = kolejnosc.filter((k) => !filtrGry || grupaKlipu(k) === filtrGry);
-  if (widoczne.length) {
-    $("podsumowanie").textContent = `${widoczne.length} ${odmiana(widoczne.length)} · ${formatMB(widoczne.reduce((a, k) => a + k.rozmiar, 0))}`;
-  }
+  for (const b of $("filtry").querySelectorAll(".filtr[data-grupa]")) b.setAttribute("aria-pressed", String(b.dataset.grupa === f.gra));
+  // Podsumowanie obok tytułu liczy to, co widać
+  $("podsumowanie").textContent = pasujace.length
+    ? `${pasujace.length} ${odmiana(pasujace.length)} · ${formatMB(pasujace.reduce((a, k) => a + k.rozmiar, 0))}`
+    : "";
+  $("nic-nie-pasuje").hidden = !kolejnosc.length || pasujace.length > 0;
+  odswiezPasekSzukania();
   // Zaznaczenie i Shift+klik działają tylko na widocznych klipach
-  for (const s of [...zaznaczone]) {
-    const k = kolejnosc.find((x) => x.sciezka === s);
-    if (k && filtrGry && grupaKlipu(k) !== filtrGry) zaznaczone.delete(s);
-  }
+  for (const s of [...zaznaczone]) if (!widoczne.has(s)) zaznaczone.delete(s);
   odswiezZaznaczenie();
+  if (odtwarzany) odswiezNawigacje();
+}
+
+/** Plakietka wybranej gry w polu, napis na przycisku daty i stan „Ulubione”. */
+function odswiezPasekSzukania() {
+  const f = filtr();
+  $("plakietka-gry").hidden = !f.gra;
+  $("plakietka-nazwa").textContent = f.gra;
+  const znak = $("plakietka-ikona");
+  const gra = f.gra && grupyKlipow().find((g) => g.nazwa === f.gra)?.gra;
+  znak.hidden = !gra;
+  if (gra) ikonaGry(gra, znak);
+  $("szukaj").placeholder = f.gra ? "" : "Szukaj gry…";
+  $("szukaj-ramka").classList.toggle("z-plakietka", !!f.gra);
+  $("przycisk-daty").innerHTML = zIkona("kalendarz", napisDaty(f));
+  $("przycisk-daty").classList.toggle("wlaczony", f.data !== "zawsze");
+  $("filtr-ulubione").setAttribute("aria-pressed", String(f.ulubione));
+}
+
+const SZYBKIE_DATY = [["zawsze", "Kiedykolwiek"], ["dzisiaj", "Dzisiaj"], ["7", "Ostatnie 7 dni"], ["30", "Ostatnie 30 dni"]];
+
+function napisDaty(f) {
+  if (f.data !== "dzien") return SZYBKIE_DATY.find(([d]) => d === f.data)[1];
+  const [r, m, d] = f.dzien.split("-").map(Number);
+  const data = new Date(r, m - 1, d);
+  const opcje = { day: "numeric", month: "short", ...(r !== new Date().getFullYear() && { year: "numeric" }) };
+  return data.toLocaleDateString(window.Jezyk?.locale || "pl-PL", opcje);
+}
+
+function wyczyscFiltry() {
+  filtry[biblioteka] = nowyFiltr();
+  $("szukaj").value = "";
+  zamknijListeGier();
+  zamknijMenuDaty();
+  pokazPasujace();
 }
 
 $("filtry").addEventListener("click", (e) => {
   const b = e.target.closest(".filtr");
   if (!b) return;
-  filtrGry = b.dataset.grupa;
-  pokazGrupe();
+  if (b.classList.contains("wiecej")) {
+    $("szukaj").focus();
+    return pokazListeGier();
+  }
+  wybierzGre(b.dataset.grupa);
 });
+$("wyczysc-filtry").addEventListener("click", wyczyscFiltry);
+$("filtr-ulubione").innerHTML = zIkona("gwiazdka", "Ulubione");
+$("filtr-ulubione").addEventListener("click", () => {
+  filtr().ulubione = !filtr().ulubione;
+  pokazPasujace();
+});
+
+// --- Pole szukania i lista gier ---
+
+$("lupa").innerHTML = ikona("lupa");
+$("plakietka-usun").innerHTML = ikona("zamknij");
+$("skrot-szukania").textContent = /Mac/i.test(navigator.platform) ? "⌘ F" : "Ctrl F";
+let aktywnaGra = -1;
+
+function wybierzGre(nazwa) {
+  const f = filtr();
+  f.gra = nazwa;
+  f.tekst = "";
+  $("szukaj").value = "";
+  zamknijListeGier();
+  pokazPasujace();
+}
+
+/** Lista gier pod polem: wszystkie albo te, które zawierają wpisany tekst, od ostatnio granej. */
+function pokazListeGier() {
+  const fraza = $("szukaj").value.trim();
+  const grupy = grupyKlipow()
+    .filter((g) => !fraza || zawiera(g.nazwa, fraza))
+    .sort((a, b) => naKoncu(a.nazwa) - naKoncu(b.nazwa) || b.ostatni - a.ostatni);
+  const lista = $("lista-gier");
+  lista.replaceChildren(
+    ...grupy.map((g, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.id = `gra-z-listy-${i}`;
+      b.setAttribute("role", "option");
+      b.dataset.grupa = g.nazwa;
+      const znak = document.createElement("span");
+      znak.className = "ikona-gry";
+      znak.hidden = !g.gra;
+      if (g.gra) ikonaGry(g.gra, znak);
+      const nazwa = document.createElement("span");
+      nazwa.className = "nazwa";
+      nazwa.textContent = g.nazwa;
+      const licznik = document.createElement("span");
+      licznik.className = "licznik";
+      licznik.textContent = g.ile;
+      b.append(znak, nazwa, licznik);
+      return b;
+    }),
+  );
+  if (!grupy.length) {
+    const brak = document.createElement("p");
+    brak.className = "pomoc";
+    brak.textContent = "Nie ma takiej gry";
+    lista.append(brak);
+  }
+  aktywnaGra = fraza && grupy.length ? 0 : -1;
+  lista.hidden = false;
+  $("szukaj").setAttribute("aria-expanded", "true");
+  podswietlGre();
+}
+
+function podswietlGre() {
+  const opcje = [...$("lista-gier").querySelectorAll("[role=option]")];
+  opcje.forEach((b, i) => b.setAttribute("aria-selected", String(i === aktywnaGra)));
+  const aktywna = opcje[aktywnaGra];
+  if (aktywna) {
+    $("szukaj").setAttribute("aria-activedescendant", aktywna.id);
+    aktywna.scrollIntoView({ block: "nearest" });
+  } else $("szukaj").removeAttribute("aria-activedescendant");
+}
+
+function zamknijListeGier() {
+  $("lista-gier").hidden = true;
+  $("szukaj").setAttribute("aria-expanded", "false");
+  $("szukaj").removeAttribute("aria-activedescendant");
+  aktywnaGra = -1;
+}
+
+$("szukaj").addEventListener("focus", () => {
+  zamknijMenuDaty();
+  pokazListeGier();
+});
+// Kliknięcie w pole, gdy lista była zamknięta Escapem
+$("szukaj").addEventListener("click", () => $("lista-gier").hidden && pokazListeGier());
+$("szukaj").addEventListener("input", () => {
+  filtr().tekst = $("szukaj").value;
+  pokazListeGier();
+  pokazPasujace();
+});
+$("szukaj").addEventListener("keydown", (e) => {
+  const ile = $("lista-gier").querySelectorAll("[role=option]").length;
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if ($("lista-gier").hidden) return pokazListeGier();
+    if (!ile) return;
+    aktywnaGra = (aktywnaGra + (e.key === "ArrowDown" ? 1 : -1) + ile) % ile;
+    podswietlGre();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const b = $("lista-gier").querySelectorAll("[role=option]")[aktywnaGra];
+    if (b && !$("lista-gier").hidden) wybierzGre(b.dataset.grupa);
+  } else if (e.key === "Escape") {
+    // Najpierw zamyka listę, potem czyści tekst, na końcu wychodzi z pola
+    e.stopPropagation();
+    if (!$("lista-gier").hidden) zamknijListeGier();
+    else if ($("szukaj").value) {
+      $("szukaj").value = filtr().tekst = "";
+      pokazPasujace();
+    } else $("szukaj").blur();
+  } else if (e.key === "Backspace" && !$("szukaj").value && filtr().gra) {
+    wybierzGre("");
+    pokazListeGier();
+  }
+});
+// Wybór z listy myszką: mousedown nie zabiera fokusu polu, więc lista nie znika przed kliknięciem
+$("lista-gier").addEventListener("mousedown", (e) => e.preventDefault());
+$("lista-gier").addEventListener("click", (e) => {
+  const b = e.target.closest("[role=option]");
+  if (b) wybierzGre(b.dataset.grupa);
+});
+$("plakietka-usun").addEventListener("click", () => {
+  wybierzGre("");
+  $("szukaj").focus();
+});
+
+// --- Data: szybkie zakresy i kalendarz z kropkami w dniach z klipami ---
+
+let miesiacKalendarza = new Date();
+const DNI_TYGODNIA = ["Pn", "Wt", "Śr", "Cz", "Pt", "So", "Nd"];
+
+function otworzMenuDaty() {
+  zamknijListeGier();
+  const f = filtr();
+  const [r, m] = f.data === "dzien" ? f.dzien.split("-").map(Number) : [new Date().getFullYear(), new Date().getMonth() + 1];
+  miesiacKalendarza = new Date(r, m - 1, 1);
+  rysujMenuDaty();
+  $("menu-daty").hidden = false;
+  $("przycisk-daty").setAttribute("aria-expanded", "true");
+  $("menu-daty").querySelector('[aria-pressed="true"]')?.focus();
+}
+
+function zamknijMenuDaty() {
+  $("menu-daty").hidden = true;
+  $("przycisk-daty").setAttribute("aria-expanded", "false");
+}
+
+function rysujMenuDaty() {
+  const f = filtr();
+  const klipy = kolejnosc.filter((k) => pasuje(k, f, true));
+  $("daty-szybkie").replaceChildren(
+    ...SZYBKIE_DATY.map(([data, napis]) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.data = data;
+      b.setAttribute("aria-pressed", String(f.data === data));
+      const tekst = document.createElement("span");
+      tekst.textContent = napis;
+      const licznik = document.createElement("span");
+      licznik.className = "licznik";
+      licznik.textContent = klipy.filter((k) => pasujeData(k, { data })).length;
+      b.append(tekst, licznik);
+      return b;
+    }),
+  );
+  // Kalendarz: miesiąc od poniedziałku; dni z klipami mają kropkę, dni bez klipów są wyszarzone
+  const ileDnia = new Map();
+  for (const k of klipy) ileDnia.set(kluczDnia(k.czas_ms), (ileDnia.get(kluczDnia(k.czas_ms)) || 0) + 1);
+  const r = miesiacKalendarza.getFullYear(), m = miesiacKalendarza.getMonth();
+  $("miesiac-nazwa").textContent = `${MIESIACE[m]} ${r}`;
+  const teraz = new Date();
+  $("miesiac-dalej").disabled = r > teraz.getFullYear() || (r === teraz.getFullYear() && m >= teraz.getMonth());
+  const pola = DNI_TYGODNIA.map((d) => {
+    const s = document.createElement("span");
+    s.className = "dzien-tygodnia";
+    s.textContent = d;
+    return s;
+  });
+  const przesuniecie = (new Date(r, m, 1).getDay() + 6) % 7;
+  for (let i = 0; i < przesuniecie; i++) pola.push(document.createElement("span"));
+  const dzis = kluczDnia(Date.now());
+  for (let d = 1; d <= new Date(r, m + 1, 0).getDate(); d++) {
+    const klucz = `${r}-${m + 1}-${d}`;
+    const ile = ileDnia.get(klucz) || 0;
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "dzien";
+    b.dataset.dzien = klucz;
+    b.textContent = d;
+    b.disabled = !ile;
+    b.classList.toggle("ma-klipy", ile > 0);
+    b.classList.toggle("dzis", klucz === dzis);
+    b.setAttribute("aria-pressed", String(f.data === "dzien" && f.dzien === klucz));
+    if (ile) b.title = `${ile} ${odmiana(ile)}`;
+    pola.push(b);
+  }
+  $("kalendarz-dni").replaceChildren(...pola);
+}
+
+$("przycisk-daty").addEventListener("click", () => ($("menu-daty").hidden ? otworzMenuDaty() : zamknijMenuDaty()));
+$("daty-szybkie").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-data]");
+  if (!b) return;
+  filtr().data = b.dataset.data;
+  zamknijMenuDaty();
+  pokazPasujace();
+});
+$("kalendarz-dni").addEventListener("click", (e) => {
+  const b = e.target.closest(".dzien");
+  if (!b || b.disabled) return;
+  Object.assign(filtr(), { data: "dzien", dzien: b.dataset.dzien });
+  zamknijMenuDaty();
+  pokazPasujace();
+});
+$("miesiac-wstecz").innerHTML = ikona("wstecz");
+$("miesiac-dalej").innerHTML = ikona("dalej");
+for (const [id, krok] of [["miesiac-wstecz", -1], ["miesiac-dalej", 1]]) {
+  $(id).addEventListener("click", () => {
+    miesiacKalendarza = new Date(miesiacKalendarza.getFullYear(), miesiacKalendarza.getMonth() + krok, 1);
+    rysujMenuDaty();
+  });
+}
+
+// Kliknięcie obok zamyka listę gier i kalendarz; Escape w kalendarzu też
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".szukaj, #lista-gier, .filtr.wiecej")) zamknijListeGier();
+  if (!e.target.closest("#menu-daty, #przycisk-daty")) zamknijMenuDaty();
+});
+$("menu-daty").addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  e.stopPropagation();
+  zamknijMenuDaty();
+  $("przycisk-daty").focus();
+});
+// Ctrl+F (na Macu ⌘F): szukanie w bibliotece
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "f") return;
+  if ($("widok-klipy").hidden || !$("odtwarzacz").hidden || $("narzedzia").hidden) return;
+  e.preventDefault();
+  $("szukaj").focus();
+  $("szukaj").select();
+});
+
+// --- Ulubione: gwiazdka na kafelku, w edytorze i w menu pod prawym przyciskiem ---
+
+function odswiezGwiazdke(karta, klip) {
+  const g = karta.querySelector(".gwiazdka");
+  const opis = klip.ulubiony ? "Usuń z ulubionych" : "Dodaj do ulubionych";
+  g.setAttribute("aria-pressed", String(!!klip.ulubiony));
+  g.title = opis;
+  g.setAttribute("aria-label", opis);
+  karta.classList.toggle("ulubiony", !!klip.ulubiony);
+}
+
+async function przelaczUlubiony(klip) {
+  const ulubiony = !klip.ulubiony;
+  try {
+    await invoke("ustaw_ulubiony", { sciezka: klip.sciezka, ulubiony });
+  } catch (e) {
+    return dymek(`Nie udało się zapisać gwiazdki: ${e}`);
+  }
+  // Ten sam klip bywa dwoma obiektami (lista i edytor otwarty przed odświeżeniem listy)
+  for (const k of [klip, odtwarzany, ...kolejnosc]) if (k?.sciezka === klip.sciezka) k.ulubiony = ulubiony;
+  const karta = [...document.querySelectorAll("#siatka .karta.klip")].find((k) => k.dataset.sciezka === klip.sciezka);
+  if (karta) odswiezGwiazdke(karta, klip);
+  if (odtwarzany?.sciezka === klip.sciezka) odswiezGwiazdkeEdytora();
+  pokazPasujace();
+}
+
+function odswiezGwiazdkeEdytora() {
+  const b = $("odtw-ulubiony");
+  const tak = !!odtwarzany?.ulubiony;
+  const opis = tak ? "Usuń z ulubionych" : "Dodaj do ulubionych";
+  b.setAttribute("aria-pressed", String(tak));
+  b.title = opis;
+  b.setAttribute("aria-label", opis);
+}
+$("odtw-ulubiony").innerHTML = ikona("gwiazdka");
+$("odtw-ulubiony").addEventListener("click", () => odtwarzany && przelaczUlubiony(odtwarzany));
+
+// --- Podgląd po najechaniu: klip gra bez dźwięku na kafelku, kreska na dole pokazuje postęp ---
+// Najwyżej jeden naraz i dopiero po chwili trzymania myszki (przejazd po liście niczego nie uruchamia).
+
+let podglad = null;
+const PODGLAD_PO_MS = 450;
+
+function zaplanujPodglad(karta, klip) {
+  zatrzymajPodglad();
+  if (zaznaczone.size || poPrzeciaganiu) return;
+  const czasomierz = setTimeout(() => {
+    const v = document.createElement("video");
+    v.className = "podglad";
+    v.muted = true;
+    v.loop = true;
+    v.playsInline = true;
+    v.preload = "auto";
+    const kreska = document.createElement("span");
+    kreska.className = "postep-podgladu";
+    v.addEventListener("timeupdate", () => {
+      if (v.duration > 0) kreska.style.transform = `scaleX(${v.currentTime / v.duration})`;
+    });
+    v.addEventListener("playing", () => karta.classList.add("podglad-gra"), { once: true });
+    v.src = convertFileSrc(klip.sciezka);
+    karta.querySelector(".obraz").append(v, kreska);
+    v.play().catch(() => {});
+    podglad.wideo = v;
+    podglad.kreska = kreska;
+  }, PODGLAD_PO_MS);
+  podglad = { karta, czasomierz, wideo: null, kreska: null };
+}
+
+function zatrzymajPodglad() {
+  if (!podglad) return;
+  clearTimeout(podglad.czasomierz);
+  podglad.karta.classList.remove("podglad-gra");
+  if (podglad.wideo) {
+    podglad.wideo.pause();
+    podglad.wideo.removeAttribute("src");
+    podglad.wideo.load(); // zwalnia plik i dekoder od razu
+    podglad.wideo.remove();
+    podglad.kreska.remove();
+  }
+  podglad = null;
+}
 
 /** Nazwa gry poznana dopiero z miniatury (nowy klip): napis na kafelku i liczniki filtrów od nowa. */
 let filtryZaChwile = 0;
@@ -747,7 +1188,7 @@ function zaznaczZakres(od, doKlipu) {
   const b = kolejnosc.findIndex((k) => k.sciezka === doKlipu.sciezka);
   if (a < 0 || b < 0) return przelaczZaznaczenie(doKlipu);
   for (const k of kolejnosc.slice(Math.min(a, b), Math.max(a, b) + 1)) {
-    if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
+    if (pasuje(k)) zaznaczone.add(k.sciezka);
   }
   odswiezZaznaczenie();
 }
@@ -779,7 +1220,7 @@ function odswiezZaznaczenie() {
 }
 
 $("zaznacz-wszystko").addEventListener("click", () => {
-  for (const k of kolejnosc) if (!filtrGry || grupaKlipu(k) === filtrGry) zaznaczone.add(k.sciezka);
+  for (const k of kolejnosc) if (pasuje(k)) zaznaczone.add(k.sciezka);
   odswiezZaznaczenie();
 });
 $("odznacz").addEventListener("click", wyczyscZaznaczenie);
@@ -928,6 +1369,7 @@ function odtworz(klip) {
   const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
   $("odtw-tytul").textContent = nazwaGry ? `${nazwaGry} · ${formatData(klip.czas_ms)}` : formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
+  odswiezGwiazdkeEdytora();
   $("wynik").hidden = true;
   $("postep").hidden = true;
   $("eksport-info").textContent = "";
@@ -1253,9 +1695,9 @@ function ustawPredkosc(p) {
 }
 for (const b of $("predkosci").children) b.addEventListener("click", () => ustawPredkosc(Number(b.dataset.predkosc)));
 
-// Poprzedni / następny klip z listy (z filtrem gry, jeśli wybrany)
+// Poprzedni / następny klip z listy (tylko te, które przechodzą przez filtry biblioteki)
 function klipyEdytora() {
-  return kolejnosc.filter((k) => !filtrGry || grupaKlipu(k) === filtrGry);
+  return kolejnosc.filter((k) => pasuje(k));
 }
 
 function odswiezNawigacje() {
@@ -2952,6 +3394,7 @@ function pokazMenu(x, y, klip) {
     if (mb * 1e6 < klip.rozmiar) pozycje.push(["kompresja", `Kompresuj do ${mb} MB`, () => kompresuj(klip, mb)]);
   }
   pozycje.push(
+    ["gwiazdka", klip.ulubiony ? "Usuń z ulubionych" : "Dodaj do ulubionych", () => przelaczUlubiony(klip)],
     ["kopiuj", "Kopiuj (wklej Ctrl+V w Discordzie)", () => kopiujKlip(klip)],
     ["folder", "Pokaż w folderze", () => pokazWFolderze(klip)],
     ["kosz", "Usuń", () => usun(klip)],
@@ -3161,6 +3604,7 @@ const POLA = [
   ["tylko-gra", "tylko_gra", "tak"],
   ["glos", "glos", "tak"],
   ["glos-czulosc", "glos_czulosc", "liczba"],
+  ["podpis-w-pliku", "podpis_w_pliku", "tak"],
 ];
 
 function wpiszPola(c) {
@@ -3329,7 +3773,7 @@ const NAZWY_USTAWIEN = {
   ikona_przy_zegarze: "Ikona przy zegarze", sprawdzaj_aktualizacje: "Sprawdzanie nowej wersji", animowane_tlo: "Animowane tło",
   kolorowy_napis: "Napis z cząsteczek", enkoder: "Format wideo", metoda_przechwytywania: "Sposób przechwytywania obrazu",
   skrot: "Skrót do zapisania klipu", skrot_filmu: "Skrót do nagrywania filmu", skrot_znacznika: "Skrót znacznika w filmie",
-  glos: "Zapisz klip głosem", glos_czulosc: "Czułość komendy głosowej",
+  glos: "Zapisz klip głosem", glos_czulosc: "Czułość komendy głosowej", podpis_w_pliku: "Podpis Clipeona w pliku",
   jezyk: "Język", tylko_gra: "Nagrywaj tylko grę", folder_klipow: "Gdzie zapisywać klipy",
   sprzatanie_dni: "Usuwanie starych klipów", sprzatanie_gb: "Limit miejsca na klipy", autostart: "Uruchamianie razem z Windows",
 };
@@ -3370,6 +3814,32 @@ function odswiezPasekZapisu() {
   }
 }
 
+// Pytanie przed zmianą, która zaczyna nagrywanie od nowa: "wroc", "zmien" albo "klip" (najpierw zapisz klip)
+function pytajORestart() {
+  const s = cfg?.bufor_sekundy || 30;
+  const ile = s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}` : `${s} s`;
+  $("restart-opis").textContent = `Ostatnie ${ile} z bufora przepadnie. Zapisz je jako klip, jeśli chcesz je zachować.`;
+  $("pytanie-restart").hidden = false;
+  $("restart-klip").focus();
+  return new Promise((gotowe) => {
+    const koniec = (wynik) => {
+      $("pytanie-restart").hidden = true;
+      for (const [id, h] of przyciski) $(id).removeEventListener("click", h);
+      document.removeEventListener("keydown", escape, true);
+      gotowe(wynik);
+    };
+    const przyciski = [["restart-wroc", "wroc"], ["restart-zmien", "zmien"], ["restart-klip", "klip"]].map(([id, w]) => [id, () => koniec(w)]);
+    const escape = (e) => {
+      if (e.key !== "Escape") return;
+      e.preventDefault();
+      e.stopPropagation();
+      koniec("wroc");
+    };
+    for (const [id, h] of przyciski) $(id).addEventListener("click", h);
+    document.addEventListener("keydown", escape, true);
+  });
+}
+
 // Zapisuje formularz; zwraca true, gdy się udało (błąd zostaje na pasku zapisu)
 async function zapiszUstawienia() {
   if (zapisujemy) return false;
@@ -3377,7 +3847,17 @@ async function zapiszUstawienia() {
   const nowy = zebraneUstawienia();
   const autostart = $("autostart").checked;
   const p = $("pasek-zapisu");
+  // Jakość, ekran albo dźwięk: nagrywanie zacznie się od nowa — pytamy, czy najpierw zapisać klip
   zapisujemy = true;
+  const restart = await invoke("zmienia_nagrywanie", { cfg: nowy }).catch(() => true);
+  if (restart && stan.nagrywa && !stan.pauza) {
+    const wybor = await pytajORestart();
+    if (wybor === "wroc") {
+      zapisujemy = false;
+      return false;
+    }
+    if (wybor === "klip") await invoke("zapisz_klip").catch((e) => dymek(String(e)));
+  }
   $("zapisz-ustawienia").disabled = $("cofnij-zmiany").disabled = true;
   p.classList.remove("blad");
   $("komunikat").textContent = "Zapisuję…";
@@ -3388,7 +3868,7 @@ async function zapiszUstawienia() {
     cfg = nowy;
     zapisane = { ...nowy, autostart };
     p.classList.add("zapisano");
-    $("komunikat").textContent = "Zapisano. Nagrywanie wystartowało z nowymi ustawieniami.";
+    $("komunikat").textContent = restart ? "Zapisano. Nagrywanie wystartowało z nowymi ustawieniami." : "Zapisano. Nagrywanie trwa dalej.";
     clearTimeout(odswiezPasekZapisu.t);
     odswiezPasekZapisu.t = setTimeout(() => {
       p.classList.remove("zapisano");

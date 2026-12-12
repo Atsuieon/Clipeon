@@ -1,5 +1,18 @@
 # Zmiany
 
+## 1.6.1
+
+- **Szukanie w bibliotece.** Nad klipami jest jeden pasek: „Szukaj gry…”, data i „Ulubione”. Kliknięcie w pole rozwija listę gier, a pisanie ją zawęża (i od razu zawęża klipy). Wybrana gra staje się białą plakietką w polu; ✕ albo Backspace ją zdejmuje. Ctrl+F przenosi do szukania.
+- **Data:** Kiedykolwiek, Dzisiaj, Ostatnie 7 dni, Ostatnie 30 dni albo dowolny dzień z kalendarza (kropka = tego dnia są klipy).
+- **Ulubione:** gwiazdka na kafelku (po najechaniu), w edytorze i w menu pod prawym przyciskiem. Przycisk „Ulubione” pokazuje tylko klipy z gwiazdką, a automatyczne sprzątanie nigdy ich nie usuwa.
+- Wszystkie filtry działają naraz (gra + data + ulubione), osobno w Klipach i w Filmach. „Zaznacz wszystko” i poprzedni / następny klip w edytorze biorą tylko to, co widać. Gdy nic nie pasuje — „Wyczyść filtry”.
+- Przy wielu grach pod paskiem jest tylko 5 ostatnio granych i „+ N gier” (otwiera listę wszystkich).
+- **Spokojniejszy wygląd biblioteki:** mniejszy tytuł z liczbą klipów obok, pasek szukania przyklejony u góry przy przewijaniu, gry jako zwykły tekst, sekcje dat z liczbą klipów, nazwa gry pod kadrem, długość w dolnym rogu, przygaszone tło. Po przytrzymaniu myszki na kafelku klip odtwarza się bez dźwięku, a cienka kreska pokazuje postęp.
+- **Szybszy dymek „Klip zapisany”** (z ok. 2–4 s do ok. 1 s od skrótu): ścieżka „Wszystko razem” koduje się kawałkami naraz, plik zapisuje się za jednym razem (bez drugiego przepisywania całego pliku), a kadr do dymka bierze się z pamięci, bez czytania pliku. Dźwięk i dymek przychodzą razem i dopiero po poprawnym zapisie. Gdyby szybki zapis się nie udał, Clipeon zapisuje klip po staremu.
+- **Ustawienia bez gubienia bufora:** folder, dźwięk i dymek po zapisie, skróty, sprzątanie, wygląd, język, komenda głosowa i długość bufora zmieniają się bez zaczynania nagrywania od nowa. Zmiana jakości, ekranu albo dźwięku dalej zaczyna nagrywanie od nowa — Clipeon najpierw pyta i proponuje „Zapisz klip i zmień”.
+- **Dla nerdów → Zaawansowane → „Podpis Clipeona w pliku”** (domyślnie włączony). Wyłączony: klipy, filmy i zapisy z edytora nie mają w metadanych „Clipped with Clipeon”.
+- Od tej wersji Clipeon wychodzi tylko na Windows. Wersja na Maca zostaje na 1.6.0.
+
 ## 1.6.0
 
 - **Clipeon na Maca** (macOS 13 Ventura i nowszy, procesory Apple i Intel). Nagrywa w tle tak jak na Windows i ma to samo okno: bibliotekę klipów, edytor, filmy i ustawienia.

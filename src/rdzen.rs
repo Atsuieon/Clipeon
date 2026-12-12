@@ -65,10 +65,21 @@ pub struct Stan {
     pub skrot_znacznika_blad: Option<String>,
 }
 
+/// Zapisany klip do dymka: plik, długość, gra i kadr z chwili skrótu (BGRA, `rysunek_dymka::MINIATURA`;
+/// tylko gdy obraz idzie przez RAM — inaczej dymek bierze kadr z pliku).
+pub struct ZapisanyKlip {
+    pub plik: PathBuf,
+    pub sekundy: f64,
+    pub gra: String,
+    pub kadr: Option<Vec<u8>>,
+    /// Chwila skrótu (do dziennika: ile minęło do dymka)
+    pub od: Instant,
+}
+
 #[allow(clippy::large_enum_variant)]
 pub enum Zdarzenie {
     Stan(Stan),
-    Zapisano(PathBuf),
+    Zapisano(ZapisanyKlip),
     BladZapisu(String),
     /// Trwały alarm „Clipeon nie nagrywa” (Some) albo koniec problemu (None)
     Alarm(Option<String>),
@@ -786,33 +797,79 @@ impl Rdzen {
     /// Nowy config: zapis na dysk i restart nagrywania. Zawartość bufora przepada.
     pub fn zmien_config(&self, mut cfg: Config) -> Result<(), String> {
         cfg.sprawdz()?;
-        // Nowe ustawienia mogą zmienić rozmiar albo format obrazu — trwający film kończymy na starych
-        self.zakoncz_film(Some("zmieniły się ustawienia nagrywania".into()));
-        {
-            // Stałe identyfikatory wybranych monitorów (odporne na przenumerowanie DISPLAYn)
-            let stary = self.config();
-            cfg.monitor_id = id_monitora(&cfg.monitor, &stary.monitor, &stary.monitor_id);
-            cfg.monitor_pulpitu_id = id_monitora(&cfg.monitor_pulpitu, &stary.monitor_pulpitu, &stary.monitor_pulpitu_id);
+        let stary = self.config();
+        // Stałe identyfikatory wybranych monitorów (odporne na przenumerowanie DISPLAYn)
+        cfg.monitor_id = id_monitora(&cfg.monitor, &stary.monitor, &stary.monitor_id);
+        cfg.monitor_pulpitu_id = id_monitora(&cfg.monitor_pulpitu, &stary.monitor_pulpitu, &stary.monitor_pulpitu_id);
+        let restart = stary.zmienia_nagrywanie(&cfg);
+        if restart {
+            // Nowe ustawienia mogą zmienić rozmiar albo format obrazu — trwający film kończymy na starych
+            self.zakoncz_film(Some("zmieniły się ustawienia nagrywania".into()));
         }
         cfg.zapisz()?;
+        let skroty = (&cfg.skrot, &cfg.skrot_filmu, &cfg.skrot_znacznika) != (&stary.skrot, &stary.skrot_filmu, &stary.skrot_znacznika);
         {
             let mut w = self.zamek();
-            // Inna metoda albo enkoder: drogi i lekkie ustawienia sprawdzamy od nowa
-            if w.cfg.metoda_przechwytywania != cfg.metoda_przechwytywania || w.cfg.enkoder != cfg.enkoder {
-                w.odrzucone.clear();
-                w.odrzucone_chwilowo.clear();
-                w.przerwa_powrotu = POWROT_NA_DROGE_PO;
-                w.lekki = false;
+            if restart {
+                // Inna metoda albo enkoder: drogi i lekkie ustawienia sprawdzamy od nowa
+                if w.cfg.metoda_przechwytywania != cfg.metoda_przechwytywania || w.cfg.enkoder != cfg.enkoder {
+                    w.odrzucone.clear();
+                    w.odrzucone_chwilowo.clear();
+                    w.przerwa_powrotu = POWROT_NA_DROGE_PO;
+                    w.lekki = false;
+                }
+                w.seria_awarii = None;
+                // Inny obraz, jakość albo dźwięk = nowe bufory
+                w.zachowane = None;
+            } else if cfg.bufor_sekundy != stary.bufor_sekundy {
+                // Długość bufora zmienia się w trwającym nagrywaniu: ostatnie sekundy zostają
+                for b in w.sesja.iter().flat_map(|s| std::iter::once(&s.bufor_wideo).chain(s.bufory_audio.iter().map(|(_, b)| b))) {
+                    b.zablokuj().ustaw_dlugosc(cfg.bufor_sekundy);
+                }
+                for b in w.zachowane.iter().flat_map(|z| std::iter::once(&z.bufor_wideo).chain(z.bufory_audio.iter().map(|(_, _, b)| b))) {
+                    b.zablokuj().ustaw_dlugosc(cfg.bufor_sekundy);
+                }
             }
-            w.seria_awarii = None;
-            // Nowe ustawienia (długość bufora, dźwięk, jakość) = nowe bufory
-            w.zachowane = None;
             *self.folder.zablokuj() = cfg.folder_klipow.clone();
             w.cfg = cfg;
             w.bledy.remove("config");
         }
-        self.uruchom();
+        if restart {
+            self.uruchom();
+        } else {
+            self.odswiez_bez_restartu(skroty);
+        }
         Ok(())
+    }
+
+    /// Ustawienia bez wpływu na nagrywanie: komenda głosowa i (gdy się zmieniły) skróty od nowa,
+    /// nagrywanie i bufor zostają.
+    fn odswiez_bez_restartu(&self, skroty: bool) {
+        if skroty {
+            // Stare skróty zwalniamy poza blokadą (wątek skrótu może właśnie na nią czekać), zanim
+            // zarejestrujemy nowe — zamiana skrótów klipu i filmu nie trafi na zajęty klawisz
+            let stare = {
+                let mut w = self.zamek();
+                (w._skrot.take(), w._skrot_filmu.take(), w._skrot_znacznika.take())
+            };
+            drop(stare);
+        }
+        let mut w = self.zamek();
+        crate::glos::ustaw(w.cfg.glos && w.cfg.mikrofon, w.cfg.glos_czulosc);
+        if skroty {
+            w.bledy.remove("skrot");
+            self.zarejestruj_skroty(&mut w);
+        }
+        drop(w);
+        self.wyslij_stan();
+    }
+
+    /// Czy zapis tych ustawień zacznie nagrywanie od nowa (okno pyta wtedy, czy najpierw zapisać klip).
+    pub fn zmienia_nagrywanie(&self, cfg: &Config) -> bool {
+        let stary = self.config();
+        // Tryb i grę wybiera się na pasku, nie w formularzu
+        let cfg = Config { tryb: stary.tryb.clone(), gra: stary.gra.clone(), ..cfg.clone() };
+        stary.zmienia_nagrywanie(&cfg)
     }
 
     /// Przełącza tryb (gra / pulpit) i/lub ekran bieżącego trybu (z paska w oknie albo menu przy zegarze).
@@ -898,32 +955,35 @@ impl Rdzen {
 
     /// Zapisuje bufor do MP4 w osobnym wątku; nagrywanie trwa dalej.
     pub fn zapisz_klip(&self) {
-        let (migawka, folder, brak_sesji, gra) = {
+        let od = Instant::now();
+        let (migawka, folder, brak_sesji, gra, podpis) = {
             let w = self.zamek();
             let migawka = w.sesja.as_ref().map(|s| {
                 let wideo = s.bufor_wideo.zablokuj().migawka();
                 let audio: Vec<_> =
                     s.bufory_audio.iter().map(|(n, b)| (*n, b.zablokuj().migawka())).collect();
-                (wideo, audio, s.format_wideo, s.wideo.fps, s.pulpit)
+                // Kadr do dymka z tej samej chwili co koniec klipu
+                let kadr = s.wideo.statystyki.kadr.zablokuj().clone();
+                (wideo, audio, s.format_wideo, s.wideo.fps, s.pulpit, kadr)
             });
             // Alt+F10 akurat w chwili wznawiania nagrywania: zapisujemy to, co zostało w buforze
             let migawka = migawka.or_else(|| {
                 w.zachowane.as_ref().filter(|_| !w.pauza && !w.czeka_na_gre).map(|z| {
                     let wideo = z.bufor_wideo.zablokuj().migawka();
                     let audio: Vec<_> = z.bufory_audio.iter().map(|(n, _, b)| (*n, b.zablokuj().migawka())).collect();
-                    (wideo, audio, z.format_wideo, z.fps, z.pulpit)
+                    (wideo, audio, z.format_wideo, z.fps, z.pulpit, None)
                 })
             });
-            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w))
+            (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w), w.cfg.podpis_w_pliku)
         };
         let powiadom = self.powiadom.clone();
-        let Some((wideo, audio, format_wideo, fps, pulpit)) = migawka else {
+        let Some((wideo, audio, format_wideo, fps, pulpit, kadr)) = migawka else {
             powiadom(Zdarzenie::BladZapisu(brak_sesji));
             return;
         };
         let przedrostek = if pulpit { "Clipeon_Pulpit" } else { "Clipeon" };
-        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra) {
-            Ok(plik) => powiadom(Zdarzenie::Zapisano(plik)),
+        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra.clone(), podpis) {
+            Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, gra: gra.unwrap_or_default(), kadr, od })),
             Err(e) => {
                 crate::dziennik::blad(&format!("Nie udało się zapisać klipu: {e}"));
                 powiadom(Zdarzenie::BladZapisu(e));
@@ -969,7 +1029,7 @@ impl Rdzen {
                 Err(brak_sesji(&w, "nagrać film"))
             } else {
                 let gra = nazwa_do_klipu(&w);
-                Film::nowy(&w.cfg.folder_klipow, gra).and_then(|mut f| {
+                Film::nowy(&w.cfg.folder_klipow, gra, w.cfg.podpis_w_pliku).and_then(|mut f| {
                     let s = w.sesja.as_ref().unwrap();
                     f.dodaj_segment(s.obraz(), &s.bufor_wideo, &s.bufory_audio)?;
                     w.film = Some(f);
