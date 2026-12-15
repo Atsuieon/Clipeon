@@ -3,6 +3,8 @@
 ## 1.6.2
 
 - **Lista wyboru gry nie chowa się już pod kartami.** Rozwijana lista przy przycisku gry (Automatycznie / gry) była przykryta przez karty Ustawień i prześwitywała — teraz leży nad wszystkim i rozmywa to, co pod nią.
+- **Zapis klipu bez 5-sekundowych przestojów.** Co kilka zapisów klip zapisywał się ok. 5,4 s zamiast pół sekundy. Ścieżka „Wszystko razem” nie idzie już przez lokalne połączenie sieciowe, tylko przez plik, i ma limit 1,2 s (gdyby miks się zawiesił, Clipeon miksuje przy składaniu pliku). Każdy kawałek miksu dekoduje tylko swój fragment dźwięku, więc miks jest ok. 2× szybszy — wynik bajt w bajt taki sam jak wcześniej. Dziennik pokazuje teraz czasy poszczególnych etapów zapisu i prawdziwy czas do pojawienia się dymka (wcześniej doliczał czas, przez który dymek był widoczny).
+- Przycisk „Zapisz” w oknie nie zamraża okna, gdy Clipeon akurat jest zajęty.
 - **Klip zapisuje się przy każdej nazwie gry.** Gdy opis pliku .exe gry miał w środku niewidoczne znaki (bajty NUL), nazwa wyglądała jak „game4□□l”, a zapis klipu kończył się błędem „nul byte found in provided data”. Clipeon czyści teraz nazwy gier i programów z takich znaków wszędzie: w liście gier, w ustawieniach, w dzienniku, w metadanych klipu i w nazwie pliku ikony. Zapamiętana zepsuta nazwa z ustawień naprawia się sama przy starcie.
 
 ## 1.6.1

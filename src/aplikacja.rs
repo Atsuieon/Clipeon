@@ -428,6 +428,11 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
             let plik = plik.clone();
             Box::new(move || otworz_klip_z_dymka(&app, plik, film.is_some()))
         };
+        // Czas do pokazania dymka (pokaz() wraca dopiero, gdy dymek zniknie — do 1.6.1 dziennik doliczał
+        // te ok. 2,5 s wyświetlania i „Dymek klipu 3 s po skrócie” znaczył naprawdę ok. 0,6 s)
+        if let Some(od) = od {
+            crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie", od.elapsed().as_secs_f64()));
+        }
         let Some((piksele, sekundy, gra)) = kadr else {
             return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, false, false, Some(klik), None);
         };
@@ -441,9 +446,6 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         let sekundy = film.map_or(sekundy, |(s, _)| s);
         let kadr = crate::powiadomienie::Kadr { piksele, szer, wys, dlugosc: crate::powiadomienie::czas(sekundy) };
         crate::powiadomienie::pokaz(miejsce, &tytul, &opis, false, false, Some(klik), Some(kadr));
-        if let Some(od) = od {
-            crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie", od.elapsed().as_secs_f64()));
-        }
     });
 }
 
@@ -660,9 +662,10 @@ fn blad_okna(opis: String) {
     crate::dziennik::blad(&format!("Okno: {}", opis.chars().take(500).collect::<String>()));
 }
 
+/// W tle: zwykła komenda działa w wątku okna, a czekanie na blokadę stanu rdzenia zamrażałoby okno.
 #[tauri::command]
-fn zapisz_klip(rdzen: State<'_, Rdzen>) {
-    rdzen.zapisz_klip();
+async fn zapisz_klip(app: AppHandle) {
+    let _ = tauri::async_runtime::spawn_blocking(move || app.state::<Rdzen>().zapisz_klip()).await;
 }
 
 #[tauri::command]
