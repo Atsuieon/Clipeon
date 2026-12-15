@@ -900,6 +900,7 @@ impl Rdzen {
     /// Wybór gry z paska w oknie (pusty proces = nagrywaj zawsze). Bez restartu nagrywania:
     /// strażnik gry od razu uruchamia albo wstrzymuje bufor, gdy trzeba.
     pub fn ustaw_gre(&self, proces: String, nazwa: String) {
+        let nazwa = crate::ffmpeg::czysta_nazwa(&nazwa);
         crate::dziennik::info(&if proces.is_empty() { "Gra: automatycznie".to_string() } else { format!("Gra: {nazwa} ({proces})") });
         self.zmien_bez_restartu(|c| {
             c.gra = proces;

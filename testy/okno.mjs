@@ -107,7 +107,8 @@ function udawanyTauri() {
     fala_dzwieku: (a) => Array.from({ length: a.kubelki }, (_, i) => (i < a.kubelki / 4 ? 0 : Math.round((i / a.kubelki) * 255))),
     eksportuj: (a) => {
       window.__zlecenia = [...(window.__zlecenia || []), a.zlecenie];
-      return { sciezka: a.zlecenie.format === "gif" ? "C:\\Klipy\\klip_cut.gif" : a.sciezka, rozmiar: 1234567 };
+      const animacja = ["gif", "webp"].includes(a.zlecenie.format);
+      return { sciezka: animacja ? `C:\\Klipy\\klip_cut.${a.zlecenie.format}` : a.sciezka, rozmiar: 1234567 };
     },
     // Nauka komendy głosowej: każde wywołanie to jedno powiedzenie frazy
     glos_probka: (a) => {
@@ -387,11 +388,14 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
 {
   const szklo = await strona.evaluate(() => {
     const filtr = (sel) => { const el = document.querySelector(sel); return el ? getComputedStyle(el).backdropFilter : "brak elementu " + sel; };
-    return { karta: filtr(".karta:not(.klip)"), klip: filtr(".karta.klip"), gora: filtr(".gora") };
+    const gora = getComputedStyle(document.querySelector(".gora"), "::before").backdropFilter;
+    return { karta: filtr(".karta:not(.klip)"), klip: filtr(".karta.klip"), gora, samaGora: filtr(".gora") };
   });
   sprawdz(szklo.karta.includes("blur"), `karta nie rozmywa tła: ${szklo.karta}`);
   sprawdz(szklo.klip === "none", `kafelek klipu rozmywa tło (koszt GPU): ${szklo.klip}`);
   sprawdz(szklo.gora.includes("blur"), `pasek górny nie rozmywa tła: ${szklo.gora}`);
+  // 1.6.2: rozmycie na samym pasku odcinało je rozwijanemu menu w pasku (karty prześwitywały przez menu)
+  sprawdz(szklo.samaGora === "none", `pasek górny sam ma backdrop-filter (menu wyboru gry nie rozmyje kart): ${szklo.samaGora}`);
 }
 
 // Kafelki klipów (wariant B, 1.5.6): gra z ikoną na kadrze, „Pulpit · program”, filtry gier nad listą
@@ -658,6 +662,24 @@ sprawdz((await strona.evaluate(() => window.__wybranaGra?.proces)) === "druga.ex
 await strona.click('[data-zakladka="ustawienia"]');
 await strona.waitForTimeout(300);
 await zrzut("2-ustawienia");
+// 1.6.2: lista wyboru gry otwarta nad Ustawieniami — karty pod nią nie mogą jej przykrywać
+await strona.click("#wybor");
+await strona.waitForSelector("#lista-wyboru [role=option]", { timeout: 3000 }).catch(() => {});
+await zrzut("2-ustawienia-lista-gier");
+{
+  const naWierzchu = await strona.evaluate(() => {
+    const lista = document.getElementById("lista-wyboru");
+    return [...lista.querySelectorAll("[role=option]")].map((o) => {
+      const r = o.getBoundingClientRect();
+      const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return lista.contains(el) ? "ok" : `${o.textContent.slice(0, 20)} przykryte przez ${el?.className || el?.tagName}`;
+    });
+  });
+  sprawdz(naWierzchu.length > 0 && naWierzchu.every((x) => x === "ok"), `lista wyboru gry jest pod kartami: ${JSON.stringify(naWierzchu)}`);
+}
+await strona.keyboard.press("Escape");
+await strona.mouse.click(5, 300);
+await strona.waitForTimeout(100);
 const mik = strona.locator("#mikrofon-urzadzenie");
 sprawdz(!(await strona.isChecked("#mikrofon")) && (await mik.isHidden()), "prosty widok pokazuje „Który mikrofon” przy wyłączonym mikrofonie");
 await strona.click('label[for="dla-nerdow"]');
@@ -1450,6 +1472,28 @@ await strona.waitForTimeout(300);
 // Format i kadr leżą w panelu na wierzchu; wybór proporcji bez ramki zaczyna kadrowanie
 await strona.click('[data-format="webp"]');
 sprawdz((await v(() => formatZapisu)) === "webp", "kliknięcie WEBP w panelu nie zmienia formatu");
+// 1.6.2 (zgłoszenie brosky'ego): po zapisie WebP zmiana długości i drugi zapis szły już jako MP4
+{
+  const przed = await v(() => (window.__zlecenia || []).length);
+  await strona.click("#eksportuj");
+  await strona.waitForTimeout(400);
+  const u = await strona.locator("#uchwyt-koniec").boundingBox();
+  await strona.mouse.move(u.x + u.width / 2, u.y + u.height / 2);
+  await strona.mouse.down();
+  await strona.mouse.move(u.x - 120, u.y + u.height / 2, { steps: 5 });
+  await strona.mouse.up();
+  await strona.waitForTimeout(200);
+  const stan2 = await v(() => ({ format: formatZapisu, zakres: { ...zakres }, przycisk: $("eksportuj").textContent, wylaczony: $("eksportuj").disabled }));
+  await strona.click("#eksportuj").catch(() => {});
+  await strona.waitForTimeout(400);
+  const zl2 = await v(() => (window.__zlecenia || []).slice(-2));
+  sprawdz((await v(() => (window.__zlecenia || []).length)) === przed + 2 && zl2.every((z) => z.format === "webp") && zl2[1].koniec < zl2[0].koniec,
+    `drugi zapis WebP po zmianie długości: ${JSON.stringify({ stan2, zl2: zl2.map((z) => [z.format, z.start, z.koniec]) })}`);
+  await otworzOdNowa(klip);
+  await czekajNaKlip();
+  await strona.waitForTimeout(300);
+  await strona.click('[data-format="webp"]');
+}
 await strona.click('[data-proporcje="1"]');
 sprawdz(await v(() => kadr && kadrowanie && Math.abs(kadr.szer / kadr.wys - 1) < 0.01), "wybór 1:1 w panelu nie zaczyna kadrowania");
 await strona.click("#kadr-usun");

@@ -162,9 +162,7 @@ impl Sklad<'_> {
         cmd.args(["-map", "0:v", "-c:v", "copy"]);
         mapuj_dzwiek(&mut cmd, self.nazwy, miks.as_ref().map(|_| self.wejscia.len() + 1));
         // Nazwa gry zostaje w metadanych pliku (biblioteka pokazuje ją przy klipie)
-        if let Some(g) = self.gra.filter(|g| !g.is_empty()) {
-            cmd.args(["-metadata", &format!("title={g}")]);
-        }
+        cmd.args(crate::ffmpeg::tytul(self.gra));
         cmd.args(crate::ffmpeg::podpis(self.podpis));
         if szybko {
             let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + miks.as_ref().map_or(0, |_| ramek_miksu);

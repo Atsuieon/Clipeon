@@ -130,7 +130,7 @@ pub fn poszukaj_ikony(nazwa: &str) -> Option<PathBuf> {
 
 /// Plik ikony programu: miniatury\ikony\<nazwa>.png (znaki niedozwolone w nazwie pliku zamienione na _).
 fn plik_ikony(nazwa: &str) -> Option<PathBuf> {
-    let nazwa = nazwa.trim();
+    let nazwa = crate::ffmpeg::czysta_nazwa(nazwa);
     if nazwa.is_empty() {
         return None;
     }
@@ -314,9 +314,9 @@ fn nazwa_gry_z_opisu(opis: &str) -> Option<String> {
         }
         if let Some((klucz, wartosc)) = l.split_once(':')
             && klucz.trim() == "title"
-            && !wartosc.trim().is_empty()
+            && !crate::ffmpeg::czysta_nazwa(wartosc).is_empty()
         {
-            return Some(wartosc.trim().to_string());
+            return Some(crate::ffmpeg::czysta_nazwa(wartosc));
         }
     }
     None
@@ -613,6 +613,7 @@ mod testy {
         assert_eq!(nazwa("Gra. ").as_deref(), Some("Gra.png"));
         assert_eq!(nazwa("  "), None);
         assert_eq!(nazwa("..."), None);
+        assert_eq!(nazwa("game4\0\0l").as_deref(), Some("game4 l.png"));
         assert!(super::plik_ikony("Gra").unwrap().parent().unwrap().ends_with("ikony"));
     }
 

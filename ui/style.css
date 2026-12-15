@@ -741,7 +741,14 @@ input[type="number"]:focus-visible, select:focus-visible { outline: none; border
 #tlo { position: fixed; inset: 0; width: 100%; height: 100%; z-index: 0; pointer-events: none; }
 .panel { z-index: 1; }
 /* Pasek z zakładkami i przyciskami: mleczne szkło — znaki przepływają pod nim rozmyte */
-.gora { background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
+/* Szkło leży na warstwie ::before, a nie na samym pasku: element z backdrop-filter odcina rozmywanie
+   swoim dzieciom (menu wyboru gry widziało tylko pasek, a karty pod nim prześwitywały ostro), a pasek
+   z własną warstwą (z-index) trzyma rozwijane menu nad kartami, przyklejonymi paskami i napisem tła */
+.gora { position: relative; z-index: 8; }
+.gora::before {
+  content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: rgba(0, 0, 0, 0.55); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
+}
 /* Napisy leżące wprost na tle (nagłówki, pusta lista) dostają ciemną poświatę, żeby znaki ich nie zagłuszały */
 .naglowek h1, .naglowek .pomoc, h2.sekcja, .grupa > h2, .o-programie, .pusto h2, .pusto .pomoc { text-shadow: 0 0 3px #000, 0 0 10px #000, 0 0 18px #000; }
 .pusto { background: radial-gradient(ellipse closest-side, rgba(0, 0, 0, 0.92) 65%, transparent); }
@@ -887,7 +894,7 @@ input[type="number"], select, .pole-skrotu { background: rgba(255, 255, 255, 0.0
 /* Przeglądarka bez rozmywania tła (stary WebView2): wracamy do prawie pełnych powierzchni */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .karta, .menu, .dymek, .pasek-zapisu, .okienko { background-color: rgba(5, 5, 5, 0.94); }
-  .gora { background: rgba(0, 0, 0, 0.9); }
+  .gora::before { background: rgba(0, 0, 0, 0.9); }
   .naglowek .przycisk:not(:hover) { background: rgba(0, 0, 0, 0.88); }
 }
 

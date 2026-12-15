@@ -1,5 +1,10 @@
 # Zmiany
 
+## 1.6.2
+
+- **Lista wyboru gry nie chowa się już pod kartami.** Rozwijana lista przy przycisku gry (Automatycznie / gry) była przykryta przez karty Ustawień i prześwitywała — teraz leży nad wszystkim i rozmywa to, co pod nią.
+- **Klip zapisuje się przy każdej nazwie gry.** Gdy opis pliku .exe gry miał w środku niewidoczne znaki (bajty NUL), nazwa wyglądała jak „game4□□l”, a zapis klipu kończył się błędem „nul byte found in provided data”. Clipeon czyści teraz nazwy gier i programów z takich znaków wszędzie: w liście gier, w ustawieniach, w dzienniku, w metadanych klipu i w nazwie pliku ikony. Zapamiętana zepsuta nazwa z ustawień naprawia się sama przy starcie.
+
 ## 1.6.1
 
 - **Szukanie w bibliotece.** Nad klipami jest jeden pasek: „Szukaj gry…”, data i „Ulubione”. Kliknięcie w pole rozwija listę gier, a pisanie ją zawęża (i od razu zawęża klipy). Wybrana gra staje się białą plakietką w polu; ✕ albo Backspace ją zdejmuje. Ctrl+F przenosi do szukania.

@@ -111,6 +111,23 @@ pub fn to_blokada(opis: &str) -> bool {
     opis.contains(ZNAK_BLOKADY)
 }
 
+/// Nazwa gry lub programu nadająca się wszędzie: do argumentów ffmpeg (bajt NUL w argumencie kończy się
+/// błędem „nul byte found in provided data” i klip się nie zapisuje), do dziennika, ustawień i okna.
+/// Znaki sterujące (NUL, tabulatory, nowe linie…) zamieniamy na spacje, a potem zwijamy spacje.
+/// 1.6.2: opis pliku .exe jednej gry miał w środku dwa NUL-e („game4\0\0l”).
+pub fn czysta_nazwa(nazwa: &str) -> String {
+    let bez_sterujacych: String = nazwa.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    bez_sterujacych.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Argumenty z nazwą gry w metadanych pliku (`title`); nic, gdy po oczyszczeniu nie zostaje żaden znak.
+pub fn tytul(gra: Option<&str>) -> Vec<String> {
+    match gra.map(czysta_nazwa).filter(|g| !g.is_empty()) {
+        Some(g) => vec!["-metadata".into(), format!("title={g}")],
+        None => Vec::new(),
+    }
+}
+
 /// Znak Clipeona w metadanych pliku (pole „Komentarze” we właściwościach pliku: czym go nagrano) albo,
 /// przy wyłączonym ustawieniu „Podpis Clipeona w pliku”, pusty komentarz — kasuje też znak, który plik
 /// odziedziczyłby po oryginale (przycięta kopia starszego klipu).
@@ -235,7 +252,32 @@ pub fn wersja() -> String {
 
 #[cfg(test)]
 mod testy {
-    use super::{blad_uruchomienia, to_blokada};
+    use super::{blad_uruchomienia, czysta_nazwa, to_blokada, tytul};
+
+    #[test]
+    fn nazwa_gry_bez_nul_i_znakow_sterujacych() {
+        // Tak wyglądała nazwa z opisu pliku .exe w zgłoszeniu z 1.6.1 („game4□□l”)
+        assert_eq!(czysta_nazwa("game4\0\0l"), "game4 l");
+        assert_eq!(czysta_nazwa("  Gra\r\nDwa\t\u{7}\u{85}! "), "Gra Dwa !");
+        assert_eq!(czysta_nazwa("Zażółć gęślą: Edycja™"), "Zażółć gęślą: Edycja™");
+        assert_eq!(czysta_nazwa("\0\0"), "");
+        assert!(tytul(Some("\0 \n")).is_empty());
+        assert!(tytul(None).is_empty());
+        assert_eq!(tytul(Some("game4\0\0l")), ["-metadata", "title=game4 l"]);
+    }
+
+    #[test]
+    fn nazwa_gry_z_nul_nie_psuje_uruchomienia_programu() {
+        // Bajt NUL w argumencie: Command::spawn odmawia („nul byte found in provided data”) i klip się nie
+        // zapisuje. Uruchamiamy sam plik testów (jest na każdym systemie) z argumentami tytułu.
+        let mut cmd = std::process::Command::new(std::env::current_exe().unwrap());
+        cmd.args(["--list", "--exact", "brak-takiego-testu"]).args(tytul(Some("game4\0\0l")));
+        let wynik = cmd.output();
+        assert!(wynik.is_ok(), "{wynik:?}");
+        let mut zly = std::process::Command::new(std::env::current_exe().unwrap());
+        zly.arg("title=game4\0\0l");
+        assert!(zly.output().is_err(), "spawn przyjął NUL — test niczego nie sprawdza");
+    }
 
     #[test]
     fn blokada_przez_zasady_jest_rozpoznawana() {

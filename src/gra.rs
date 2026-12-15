@@ -301,7 +301,7 @@ fn program_z_okna(okno: HWND) -> Option<Gra> {
         let mut tytul = [0u16; 256];
         let dlugosc = GetWindowTextW(okno, &mut tytul);
         let tytul = String::from_utf16_lossy(&tytul[..dlugosc.max(0) as usize]);
-        if tytul.trim().is_empty() {
+        if crate::ffmpeg::czysta_nazwa(&tytul).is_empty() {
             return None;
         }
         let sciezka = sciezka_programu(okno)?;
@@ -309,7 +309,7 @@ fn program_z_okna(okno: HWND) -> Option<Gra> {
         if proces.is_empty() || POWLOKA.contains(&proces.to_ascii_lowercase().as_str()) {
             return None;
         }
-        let nazwa = opis_pliku(&sciezka).unwrap_or_else(|| tytul.trim().to_string());
+        let nazwa = opis_pliku(&sciezka).unwrap_or_else(|| crate::ffmpeg::czysta_nazwa(&tytul));
         Some(Gra { nazwa, proces, sciezka })
     }
 }
@@ -391,7 +391,9 @@ fn opis_z_zasobow(sciezka: &str) -> Option<String> {
             return None;
         }
         let opis = std::slice::from_raw_parts(wskaznik as *const u16, znakow as usize);
-        Some(String::from_utf16_lossy(opis).trim_end_matches('\0').trim().to_string())
+        // To napis jak w C: koniec na pierwszym NUL-u (za nim bywają śmieci), a w środku nic sterującego
+        let opis = opis.split(|&z| z == 0).next().unwrap_or_default();
+        Some(crate::ffmpeg::czysta_nazwa(&String::from_utf16_lossy(opis)))
     }
 }
 
