@@ -636,9 +636,7 @@ fn tempo(s: &Gotowy) -> f64 {
 /// Wspólna końcówka polecenia: metadane (nazwa gry, znak Clipeona), szybki start, plik wyjściowy.
 fn dokoncz(mut cmd: std::process::Command, opis: Option<&OpisFilmu>, wyjscie: &Path, szybki_start: bool) -> std::process::Command {
     if let Some(o) = opis {
-        if let Some(g) = o.gra.as_deref().filter(|g| !g.is_empty()) {
-            cmd.args(["-metadata", &format!("title={g}")]);
-        }
+        cmd.args(crate::ffmpeg::tytul(o.gra.as_deref()));
         cmd.args(crate::ffmpeg::podpis(o.podpis));
     }
     if szybki_start {

@@ -75,9 +75,9 @@ pub fn zapisz(
         for (i, (_, przesuniecie, sciezka)) in sciezki.iter().enumerate() {
             let tmp = std::env::temp_dir().join(format!("clipeon-{}-{poczatek}-{i}.aac", std::process::id()));
             let dane = sciezka.iter().map(|p| &p.dane[..]).collect::<Vec<_>>().concat();
-            std::fs::write(&tmp, dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
+            std::fs::write(&tmp, &dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
             // Przesunięcie dźwięku względem pierwszej klatki obrazu (synchronizacja po QPC)
-            wejscia.push(crate::miks::Wejscie { plik: tmp, przesuniecie: *przesuniecie as f64 / 1e7 });
+            wejscia.push(crate::miks::Wejscie { plik: tmp, przesuniecie: *przesuniecie as f64 / 1e7, dane });
         }
         let sklad = Sklad {
             format_wideo,
@@ -92,39 +92,50 @@ pub fn zapisz(
         };
         // Szybko: miks kodowany równolegle i plik zapisany za jednym razem. Gdyby coś poszło nie tak
         // (np. zapora zablokowała lokalne gniazdo) — zwykły sposób, wolniejszy, ale sprawdzony.
-        sklad.zloz(true).or_else(|e| {
+        let skladanie = Instant::now();
+        let przygotowanie = start.elapsed().as_secs_f64();
+        sklad.zloz(true).map(|miks| (przygotowanie, miks, skladanie.elapsed().as_secs_f64())).or_else(|e| {
             crate::dziennik::info(&format!("Szybki zapis klipu nie wyszedł ({e}) — zapisuję zwykłym sposobem"));
             let _ = std::fs::remove_file(&tymczasowy);
-            sklad.zloz(false)
+            sklad.zloz(false).map(|miks| (przygotowanie, miks, skladanie.elapsed().as_secs_f64()))
         })
     })();
     for w in &wejscia {
         let _ = std::fs::remove_file(&w.plik);
     }
-    let wynik = wynik.and_then(|()| {
-        std::fs::rename(&tymczasowy, &plik).map_err(|e| format!("Nie udało się nadać nazwy klipowi: {e}"))
+    let wynik = wynik.and_then(|etapy| {
+        std::fs::rename(&tymczasowy, &plik).map_err(|e| format!("Nie udało się nadać nazwy klipowi: {e}")).map(|()| etapy)
     });
-    if let Err(e) = wynik {
-        let _ = std::fs::remove_file(&tymczasowy);
-        // Brak miejsca w trakcie zapisu: czytelny komunikat zamiast błędu ffmpeg
-        if wolne_miejsce(folder).is_some_and(|w| w < 64 * 1024 * 1024) {
-            return Err(format!("Za mało miejsca na dysku z folderem {} — zwolnij miejsce", folder.display()));
+    let (przygotowanie, miks, skladanie) = match wynik {
+        Ok(etapy) => etapy,
+        Err(e) => {
+            let _ = std::fs::remove_file(&tymczasowy);
+            // Brak miejsca w trakcie zapisu: czytelny komunikat zamiast błędu ffmpeg
+            if wolne_miejsce(folder).is_some_and(|w| w < 64 * 1024 * 1024) {
+                return Err(format!("Za mało miejsca na dysku z folderem {} — zwolnij miejsce", folder.display()));
+            }
+            return Err(e);
         }
-        return Err(e);
-    }
+    };
 
     let rozmiar = std::fs::metadata(&plik).map(|m| m.len()).unwrap_or(0);
     let sekundy = wideo.len() as f64 / fps as f64;
     crate::dziennik::info(&format!(
-        "Zapisano klip: {} ({:.1} s, {:.1} MB, ścieżek dźwięku: {}) w {:.2} s",
+        "Zapisano klip: {} ({:.1} s, {:.1} MB, ścieżek dźwięku: {}) w {:.2} s (przygotowanie {:.2} s, miks {:.2} s, składanie {:.2} s)",
         plik.display(),
         sekundy,
         rozmiar as f64 / 1e6,
         sciezki.len(),
-        start.elapsed().as_secs_f64()
+        start.elapsed().as_secs_f64(),
+        przygotowanie,
+        miks,
+        skladanie - miks
     ));
     Ok(Zapisany { plik, sekundy })
 }
+
+/// Najdłuższe czekanie na szybki miks dźwięku (zwykle ok. 0,2 s).
+const LIMIT_MIKSU: std::time::Duration = std::time::Duration::from_millis(1200);
 
 /// Wszystko, czego ffmpeg potrzebuje do złożenia pliku klipu.
 struct Sklad<'a> {
@@ -140,9 +151,11 @@ struct Sklad<'a> {
 }
 
 impl Sklad<'_> {
-    /// Składa plik. Szybko: miks w tle (`miks.rs`) i spis treści MP4 od razu na początku pliku
-    /// (`-moov_size`) — bez przepisywania całego pliku drugi raz, jak robi `+faststart`.
-    fn zloz(&self, szybko: bool) -> Result<(), String> {
+    /// Składa plik. Szybko: miks zakodowany wcześniej kawałkami naraz (`miks.rs`, gotowy plik ADTS)
+    /// i spis treści MP4 od razu na początku pliku (`-moov_size`) — bez przepisywania całego pliku
+    /// drugi raz, jak robi `+faststart`. Gdy miks nie wyjdzie w `LIMIT_MIKSU`, filtr amix w tym samym
+    /// ffmpeg (wolniej, ale bez czekania na zawieszony proces). Zwraca czas kodowania miksu.
+    fn zloz(&self, szybko: bool) -> Result<f64, String> {
         let mut cmd = crate::ffmpeg::komenda();
         cmd.args(["-hide_banner", "-loglevel", "error", "-n"])
             .args(["-fflags", "+genpts", "-f", self.format_wideo, "-framerate", &self.fps.to_string(), "-i", "-"]);
@@ -150,21 +163,28 @@ impl Sklad<'_> {
             cmd.args(["-itsoffset", &format!("{:.6}", w.przesuniecie), "-f", "aac", "-i"]).arg(&w.plik);
         }
         let ramek_miksu = self.ramek_dzwieku.iter().copied().max().unwrap_or(0);
+        let poczatek_miksu = Instant::now();
         let miks = match self.wejscia {
-            [pierwsza, _, ..] if szybko => {
-                let m = crate::miks::uruchom(self.wejscia, ramek_miksu)?;
-                // Miks ma te same czasy co pierwsza ścieżka (jak filtr amix przy zwykłym zapisie)
-                cmd.args(["-itsoffset", &format!("{:.6}", pierwsza.przesuniecie), "-f", "aac", "-i", &m.adres]);
-                Some(m)
-            }
+            [pierwsza, _, ..] if szybko => match crate::miks::zakoduj(self.wejscia, ramek_miksu, LIMIT_MIKSU) {
+                Ok(dane) => {
+                    let plik = pierwsza.plik.with_extension("miks.aac");
+                    std::fs::write(&plik, dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
+                    // Miks ma te same czasy co pierwsza ścieżka (jak filtr amix przy zwykłym zapisie)
+                    cmd.args(["-itsoffset", &format!("{:.6}", pierwsza.przesuniecie), "-f", "aac", "-i"]).arg(&plik);
+                    Some(plik)
+                }
+                Err(e) => {
+                    crate::dziennik::info(&format!("Szybki miks dźwięku nie wyszedł ({e}) — miksuję przy składaniu"));
+                    None
+                }
+            },
             _ => None,
         };
+        let czas_miksu = poczatek_miksu.elapsed().as_secs_f64();
         cmd.args(["-map", "0:v", "-c:v", "copy"]);
         mapuj_dzwiek(&mut cmd, self.nazwy, miks.as_ref().map(|_| self.wejscia.len() + 1));
         // Nazwa gry zostaje w metadanych pliku (biblioteka pokazuje ją przy klipie)
-        if let Some(g) = self.gra.filter(|g| !g.is_empty()) {
-            cmd.args(["-metadata", &format!("title={g}")]);
-        }
+        cmd.args(crate::ffmpeg::tytul(self.gra));
         cmd.args(crate::ffmpeg::podpis(self.podpis));
         if szybko {
             let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + miks.as_ref().map_or(0, |_| ramek_miksu);
@@ -174,9 +194,10 @@ impl Sklad<'_> {
         }
         cmd.args(["-f", "mp4"]).arg(self.cel).stdin(Stdio::piped());
         let wynik = self.uruchom(cmd);
-        // Miks kończymy zawsze, także po błędzie — żaden proces nie zostaje w tle
-        let wynik_miksu = miks.map_or(Ok(()), crate::miks::Miks::zakoncz);
-        wynik.and(wynik_miksu)
+        if let Some(plik) = miks {
+            let _ = std::fs::remove_file(plik);
+        }
+        wynik.map(|()| czas_miksu)
     }
 
     fn uruchom(&self, mut cmd: std::process::Command) -> Result<(), String> {

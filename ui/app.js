@@ -2034,6 +2034,12 @@ $("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij wszystko");
 $("cofnij-edycje").addEventListener("click", () => {
   if (eksportTrwa) return;
   zamknijOkienkoWyciszenia();
+  // Wybrany format (GIF / WebP) zostaje: „Cofnij wszystko” cofa zmiany klipu, a nie to, w czym go zapisać
+  // (wcześniej wracał MP4 i kolejny zapis po zmianie długości wychodził jako MP4 zamiast WebP).
+  // Dopiero gdy poza formatem nie ma już czego cofać, kolejne kliknięcie wraca też do MP4.
+  // (zakres zaokrąglony: odtwarzacz ustawia czas z dokładnością do klatki)
+  const stan = () => JSON.stringify([Math.round(zakres.start * 10), Math.round(zakres.koniec * 10), glosnosci(), kadr, wyciszenia, rozmycia, rozmiarDocelowy, $("zachowaj").checked]);
+  const przed = stan();
   zakres = { start: 0, koniec: dlugosc };
   for (const s of sciezkiGlosu) {
     s.glosnosc = 1;
@@ -2046,9 +2052,15 @@ $("cofnij-edycje").addEventListener("click", () => {
   rozmycia = [];
   rozmywanie = false;
   wybraneRozmycie = -1;
-  formatZapisu = "mp4";
   rozmiarDocelowy = null;
   $("zachowaj").checked = false;
+  if (animacja()) {
+    przytnijDoAnimacji(true);
+    if (stan() === przed) {
+      formatZapisu = "mp4";
+      zakres = { start: 0, koniec: dlugosc };
+    } else dymek(`Format ${formatZapisu.toUpperCase()} zostaje — kliknij jeszcze raz, żeby wrócić do MP4`);
+  }
   odswiezSciezki();
   ulozKadr();
   ulozRozmycia();
@@ -2849,16 +2861,19 @@ for (const b of $("formaty").children) {
     if (b.disabled || eksportTrwa) return;
     formatZapisu = b.dataset.format;
     rozmiarDocelowy = null;
-    // Dłuższe zaznaczenie przycinamy do 15 s od miejsca odtwarzania (krótsze zostaje, jak jest)
-    if (animacja() && zakres.koniec - zakres.start > ANIMACJA_MAX) {
-      const v = $("wideo");
-      const start = Math.min(Math.max(v.currentTime, zakres.start), Math.max(zakres.koniec - ANIMACJA_MAX, 0));
-      zakres = { start, koniec: Math.min(start + ANIMACJA_MAX, dlugosc) };
-      v.currentTime = zakres.start;
-      dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
-    }
+    przytnijDoAnimacji();
     odswiezEdytor();
   });
+}
+
+// GIF / WebP: dłuższe zaznaczenie przycinamy do 15 s od miejsca odtwarzania (krótsze zostaje, jak jest)
+function przytnijDoAnimacji(cicho = false) {
+  if (!animacja() || zakres.koniec - zakres.start <= ANIMACJA_MAX) return;
+  const v = $("wideo");
+  const start = Math.min(Math.max(v.currentTime, zakres.start), Math.max(zakres.koniec - ANIMACJA_MAX, 0));
+  zakres = { start, koniec: Math.min(start + ANIMACJA_MAX, dlugosc) };
+  v.currentTime = zakres.start;
+  if (!cicho) dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
 }
 
 // ---------- Edytor: kadrowanie ----------

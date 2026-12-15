@@ -3,18 +3,16 @@
 // Klip z kilkoma ścieżkami ma na początku ścieżkę „Wszystko razem” (miks), bo zwykłe odtwarzacze
 // i Discord grają tylko pierwszą. Jej kodowanie jednym ffmpeg trwało ok. 1 s na minutę klipu i było
 // najwolniejszą częścią zapisu. Tu miks kodują równolegle krótkie procesy ffmpeg, każdy swój kawałek
-// czasu, a Clipeon skleja ich ramki AAC w jeden strumień i podaje go ffmpeg składającemu plik przez
-// lokalne gniazdo (127.0.0.1), już w trakcie składania.
+// czasu, a Clipeon skleja ich ramki AAC w jeden strumień, który ffmpeg składający plik czyta z pliku
+// tymczasowego. Do 1.6.1 strumień szedł przez lokalne gniazdo (127.0.0.1) w trakcie składania, ale
+// u brosky'ego co kilka zapisów całość stawała na ok. 5 s — od 1.6.2 bez gniazda i z limitem czasu.
 //
 // Sklejenie jest bezszwowe: kodowanie ze stałą jakością (`-q:a`) nie ma stanu, który narasta w czasie,
 // a każdy kawałek koduje też kilka ramek przed swoim początkiem i za końcem — ramki z granicy są takie
 // same jak przy kodowaniu całości.
-use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Child, Stdio};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// Próbek w ramce AAC.
@@ -26,36 +24,20 @@ const ZAKLADKA: u64 = 4 * RAMKA;
 const NAJKROTSZY_KAWALEK_S: u64 = 8;
 /// Jakość AAC miksu (ok. 130–165 kb/s, zależnie od dźwięku).
 const JAKOSC: &str = "1.3";
-/// Ile czekamy, aż ffmpeg składający plik połączy się z gniazdem.
-const CZEKANIE_NA_POLACZENIE: Duration = Duration::from_secs(10);
 
-/// Ścieżka wejściowa miksu: plik ADTS i przesunięcie względem pierwszej klatki obrazu (sekundy).
+/// Ścieżka wejściowa miksu: plik ADTS (cały, dla ffmpeg składającego plik), te same ramki w pamięci
+/// i przesunięcie względem pierwszej klatki obrazu (sekundy).
 pub struct Wejscie {
     pub plik: PathBuf,
     pub przesuniecie: f64,
+    pub dane: Vec<u8>,
 }
 
-/// Miks kodowany w tle. `adres` to wejście dla ffmpeg składającego plik.
-pub struct Miks {
-    pub adres: String,
-    stop: Arc<AtomicBool>,
-    watek: std::thread::JoinHandle<Result<(), String>>,
-}
-
-impl Miks {
-    /// Czeka na koniec kodowania (wołać po zakończeniu ffmpeg składającego plik). Błąd = ścieżka miksu
-    /// w pliku może być niepełna i plik trzeba złożyć zwykłym sposobem.
-    pub fn zakoncz(self) -> Result<(), String> {
-        self.stop.store(true, Ordering::SeqCst);
-        self.watek.join().unwrap_or_else(|_| Err("wątek miksu przerwał się".into()))
-    }
-}
-
-/// Zaczyna kodowanie miksu `wejscia` (co najmniej dwie ścieżki) trwającego ok. `ramek` ramek AAC.
-pub fn uruchom(wejscia: &[Wejscie], ramek: u64) -> Result<Miks, String> {
-    let gniazdo = TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("gniazdo miksu: {e}"))?;
-    gniazdo.set_nonblocking(true).map_err(|e| format!("gniazdo miksu: {e}"))?;
-    let adres = format!("tcp://127.0.0.1:{}", gniazdo.local_addr().map_err(|e| e.to_string())?.port());
+/// Koduje miks `wejscia` (co najmniej dwie ścieżki) trwający ok. `ramek` ramek AAC: kawałki naraz,
+/// potem sklejone ramki ADTS. Po `limit` przerywa wszystkie procesy i zwraca błąd (zapis klipu
+/// składa wtedy miks zwykłym sposobem) — dymek nie może czekać na zawieszony proces.
+pub fn zakoduj(wejscia: &[Wejscie], ramek: u64, limit: Duration) -> Result<Vec<u8>, String> {
+    let koniec = Instant::now() + limit;
     let watki = std::thread::available_parallelism().map_or(2, |n| n.get());
     let granice = granice(ramek * RAMKA, ile_kawalkow(watki, ramek * RAMKA / 48_000));
     let mut kawalki = Vec::new();
@@ -68,13 +50,58 @@ pub fn uruchom(wejscia: &[Wejscie], ramek: u64) -> Result<Miks, String> {
             }
         }
     }
-    let stop = Arc::new(AtomicBool::new(false));
-    let stop_watku = stop.clone();
-    let watek = std::thread::Builder::new()
-        .name("miks".into())
-        .spawn(move || podawaj(gniazdo, kawalki, &stop_watku))
-        .map_err(|e| e.to_string())?;
-    Ok(Miks { adres, stop, watek })
+    // Czekamy na wszystkie naraz (każdy liczy się równolegle), najwyżej do `koniec`
+    loop {
+        let mut gotowe = true;
+        for k in &mut kawalki {
+            match k.proces.try_wait() {
+                Ok(Some(_)) => {}
+                Ok(None) => gotowe = false,
+                Err(e) => {
+                    kawalki.into_iter().for_each(Kawalek::przerwij);
+                    return Err(format!("ffmpeg miksu: {e}"));
+                }
+            }
+        }
+        if gotowe {
+            break;
+        }
+        if Instant::now() >= koniec {
+            kawalki.into_iter().for_each(Kawalek::przerwij);
+            return Err(format!("miks nie skończył się w {:.1} s", limit.as_secs_f64()));
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let mut dane = Vec::new();
+    for k in kawalki {
+        dane.extend(k.ramki()?);
+    }
+    Ok(dane)
+}
+
+/// Ramki przed miejscem, od którego kawałek potrzebuje dźwięku: dekoder AAC składa każdą ramkę
+/// z poprzednią, więc pierwsze ramki wycinka dają inny dźwięk niż w całej ścieżce.
+const ZAPAS_DEKODERA: usize = 3;
+/// Trzy ramki AAC przy 48 kHz to równo 64 ms — przesunięcie wycinka da się zapisać co do mikrosekundy
+/// (jedna ramka to 21 333,(3) µs i zaokrąglenie przesunęłoby ścieżki względem siebie).
+const MIKROSEKUND_NA_3_RAMKI: i64 = 64_000;
+
+/// Ile ramek z przodu odciąć z każdej ścieżki przed kawałkiem zaczynającym się od próbki `start`:
+/// wielokrotność trzech, z zapasem dla dekodera, dla ścieżki, która zaczyna się najpóźniej.
+fn pominiete_ramki(start: u64, wejscia: &[Wejscie]) -> usize {
+    let najpozniej = wejscia.iter().map(|w| (w.przesuniecie.max(0.0) * 48_000.0).ceil() as u64).max().unwrap_or(0);
+    let ramek = (start.saturating_sub(najpozniej) / RAMKA) as usize;
+    ramek.saturating_sub(ZAPAS_DEKODERA) / 3 * 3
+}
+
+fn mikrosekundy(sekundy: f64) -> i64 {
+    (sekundy * 1e6).round() as i64
+}
+
+/// Sekundy z dokładnością do mikrosekundy dla `-itsoffset` (też ujemne).
+fn tekst_sekund(us: i64) -> String {
+    let znak = if us < 0 { "-" } else { "" };
+    format!("{znak}{}.{:06}", us.unsigned_abs() / 1_000_000, us.unsigned_abs() % 1_000_000)
 }
 
 /// Ile procesów kodujących: połowa wątków procesora (druga zostaje grze), najwyżej 6,
@@ -101,41 +128,71 @@ struct Kawalek {
     start: u64,
     od: u64,
     do_: u64,
+    /// Wycinki ścieżek tego kawałka (pliki tymczasowe, kasowane po zakończeniu procesu)
+    pliki: Vec<PathBuf>,
 }
 
 impl Kawalek {
     fn uruchom(wejscia: &[Wejscie], od: u64, do_: u64, ostatni: bool) -> Result<Kawalek, String> {
         let pierwszy = od == RAMKA;
         let start = if pierwszy { od } else { od - ZAKLADKA };
-        let koniec = if ostatni { String::new() } else { format!(":end_sample={}", do_ + ZAKLADKA) };
+        // Każdy proces dostaje tylko ramki wokół swojego kawałka (wycinek), a nie całe ścieżki od początku:
+        // dekodowanie wszystkiego przed kawałkiem zajmowało ostatnim procesom większość czasu miksu.
+        // Ze wszystkich ścieżek odcinamy tyle samo ramek z przodu, więc wszystko przesuwa się o ten sam czas.
+        let pominiete = pominiete_ramki(start, wejscia);
+        let mut pliki = Vec::new();
         let mut cmd = crate::ffmpeg::komenda();
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
-        for w in wejscia {
-            cmd.args(["-itsoffset", &format!("{:.6}", w.przesuniecie), "-f", "aac", "-i"]).arg(&w.plik);
+        for (i, w) in wejscia.iter().enumerate() {
+            let ramki = ramki_adts(&w.dane).ok_or("uszkodzona ścieżka dźwięku")?;
+            // Za końcem kawałka też nie ma po co dekodować (ścieżki zaczynają się najwcześniej z obrazem)
+            let do_ramki = if ostatni { ramki.len() } else { ((do_ + ZAKLADKA).div_ceil(RAMKA) as usize + ZAPAS_DEKODERA).min(ramki.len()) };
+            let wycinek = ramki.get(pominiete.min(do_ramki)..do_ramki).unwrap_or_default().concat();
+            let plik = w.plik.with_extension(format!("k{}-{i}.aac", od / RAMKA));
+            if let Err(e) = std::fs::write(&plik, wycinek) {
+                pliki.iter().for_each(|p| drop(std::fs::remove_file(p)));
+                return Err(format!("Nie mogę zapisać pliku tymczasowego: {e}"));
+            }
+            pliki.push(plik.clone());
+            let przesuniecie = mikrosekundy(w.przesuniecie) + (pominiete / 3) as i64 * MIKROSEKUND_NA_3_RAMKI;
+            cmd.args(["-itsoffset", &tekst_sekund(przesuniecie), "-f", "aac", "-i"]).arg(&plik);
         }
+        // atrim liczy próbki od początku tego, co wychodzi z amix — odcięte ramki przesuwają licznik
+        // (sprawdzone: wynik bajt w bajt taki sam jak bez wycinków)
+        let przesun = pominiete as u64 * RAMKA;
+        let koniec = if ostatni { String::new() } else { format!(":end_sample={}", do_ + ZAKLADKA - przesun) };
         let wejscia_filtra: String = (0..wejscia.len()).map(|i| format!("[{i}:a]")).collect();
         let filtr = format!(
-            "{wejscia_filtra}amix=inputs={}:duration=longest:normalize=0,atrim=start_sample={start}{koniec},asetpts=N/SR/TB[m]",
-            wejscia.len()
+            "{wejscia_filtra}amix=inputs={}:duration=longest:normalize=0,atrim=start_sample={}{koniec},asetpts=N/SR/TB[m]",
+            wejscia.len(),
+            start - przesun
         );
         cmd.args(["-filter_complex", &filtr, "-map", "[m]", "-c:a", "aac", "-q:a", JAKOSC, "-f", "adts", "pipe:1"])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut proces = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
+        let mut proces = match cmd.spawn() {
+            Ok(p) => p,
+            Err(e) => {
+                pliki.iter().for_each(|p| drop(std::fs::remove_file(p)));
+                return Err(crate::ffmpeg::blad_uruchomienia(&e));
+            }
+        };
         let mut stdout = proces.stdout.take().ok_or("brak wyjścia ffmpeg miksu")?;
         // Każdy kawałek czytamy osobno od razu — inaczej ffmpeg stanąłby na pełnym potoku i nie liczył równolegle
         let wyjscie = std::thread::spawn(move || {
             let mut b = Vec::new();
             stdout.read_to_end(&mut b).map(|_| b)
         });
-        Ok(Kawalek { proces, wyjscie, start, od, do_ })
+        Ok(Kawalek { proces, wyjscie, start, od, do_, pliki })
     }
 
     /// Ramki AAC tego kawałka, które trafiają do pliku.
     fn ramki(mut self) -> Result<Vec<u8>, String> {
-        let dane = self.wyjscie.join().map_err(|_| "wątek miksu przerwał się")?.map_err(|e| e.to_string())?;
-        let status = self.proces.wait().map_err(|e| e.to_string())?;
+        let dane = self.wyjscie.join().map_err(|_| "wątek miksu przerwał się")?.map_err(|e| e.to_string());
+        let status = self.proces.wait().map_err(|e| e.to_string());
+        self.pliki.iter().for_each(|p| drop(std::fs::remove_file(p)));
+        let (dane, status) = (dane?, status?);
         if !status.success() {
             return Err(format!("ffmpeg miksu zakończył się błędem: {status}"));
         }
@@ -146,6 +203,7 @@ impl Kawalek {
     fn przerwij(mut self) {
         let _ = self.proces.kill();
         let _ = self.proces.wait();
+        self.pliki.iter().for_each(|p| drop(std::fs::remove_file(p)));
     }
 }
 
@@ -173,47 +231,6 @@ pub fn ramki_adts(dane: &[u8]) -> Option<Vec<&[u8]>> {
         i += n;
     }
     Some(ramki)
-}
-
-/// Wątek miksu: czeka na połączenie ffmpeg składającego plik i wysyła mu kawałki po kolei, każdy zaraz
-/// po zakodowaniu. Zamknięcie gniazda = koniec ścieżki.
-fn podawaj(gniazdo: TcpListener, kawalki: Vec<Kawalek>, stop: &AtomicBool) -> Result<(), String> {
-    let polaczenie = polacz(&gniazdo, stop);
-    let mut polaczenie = match polaczenie {
-        Ok(p) => p,
-        Err(e) => {
-            kawalki.into_iter().for_each(Kawalek::przerwij);
-            return Err(e);
-        }
-    };
-    let mut kawalki = kawalki.into_iter();
-    while let Some(k) = kawalki.next() {
-        let wynik = k.ramki().and_then(|r| polaczenie.write_all(&r).map_err(|e| format!("wysyłanie miksu: {e}")));
-        if let Err(e) = wynik {
-            kawalki.for_each(Kawalek::przerwij);
-            return Err(e);
-        }
-    }
-    polaczenie.flush().map_err(|e| e.to_string())
-}
-
-fn polacz(gniazdo: &TcpListener, stop: &AtomicBool) -> Result<TcpStream, String> {
-    let koniec = Instant::now() + CZEKANIE_NA_POLACZENIE;
-    loop {
-        match gniazdo.accept() {
-            Ok((p, _)) => {
-                p.set_nonblocking(false).map_err(|e| e.to_string())?;
-                return Ok(p);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                if stop.load(Ordering::SeqCst) || Instant::now() >= koniec {
-                    return Err("ffmpeg nie połączył się z gniazdem miksu".into());
-                }
-                std::thread::sleep(Duration::from_millis(2));
-            }
-            Err(e) => return Err(format!("gniazdo miksu: {e}")),
-        }
-    }
 }
 
 #[cfg(test)]
@@ -255,6 +272,22 @@ mod testy {
         assert_eq!(b.len(), 10);
         // Ostatni: do końca
         assert_eq!(wybierz(&r, 16 * RAMKA, 20 * RAMKA, u64::MAX).len(), 35);
+    }
+
+    #[test]
+    fn wycinek_kawalka_odcina_wielokrotnosc_trzech_ramek_z_zapasem() {
+        let w = |s: f64| Wejscie { plik: PathBuf::new(), przesuniecie: s, dane: Vec::new() };
+        // Kawałek od 10 s: 468 ramek przed nim, 3 zostają dla dekodera, w dół do wielokrotności 3
+        assert_eq!(pominiete_ramki(480_000, &[w(0.0), w(0.01)]), 465);
+        // Ścieżka, która zaczyna się 7 s później, ogranicza cięcie wszystkich (przesunięcie musi być wspólne)
+        assert_eq!(pominiete_ramki(480_000, &[w(0.0), w(7.0)]), 135);
+        // Początek klipu: nic nie odcinamy
+        assert_eq!(pominiete_ramki(RAMKA, &[w(0.0)]), 0);
+        assert_eq!(pominiete_ramki(480_000, &[w(30.0)]), 0);
+        assert_eq!(tekst_sekund(12_345), "0.012345");
+        assert_eq!(tekst_sekund(64_000 * 154 + 351_000), "10.207000");
+        assert_eq!(tekst_sekund(-1_500_000), "-1.500000");
+        assert_eq!(mikrosekundy(0.0123454), 12_345);
     }
 
     #[test]

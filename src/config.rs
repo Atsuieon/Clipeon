@@ -209,6 +209,8 @@ impl Config {
                 crate::dziennik::blad(&format!("Nie udało się zapisać języka w ustawieniach: {e}"));
             }
         }
+        // Nazwa gry zapisana przez wersję sprzed 1.6.2 mogła mieć w środku NUL-e (psuły zapis klipów)
+        cfg.gra_nazwa = crate::ffmpeg::czysta_nazwa(&cfg.gra_nazwa);
         cfg.sprawdz().map_err(|e| format!("Błąd w {}: {e}", sciezka.display()))?;
         println!("Config: {}", sciezka.display());
         Ok(cfg)
