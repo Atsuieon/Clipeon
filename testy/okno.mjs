@@ -1511,7 +1511,23 @@ await v(() => {
   odswiezEdytor();
 });
 await strona.click("#cofnij-edycje");
-sprawdz(await v(() => !zmiany() && !kadr && !wyciszenia.length && !rozmycia.length && formatZapisu === "mp4" && sciezkiGlosu.every((s) => s.glosnosc === 1) && $("cofnij-edycje").disabled), "„Cofnij wszystko” nie cofa wszystkiego");
+// Wybrany WebP zostaje (1.6.2: po „Cofnij wszystko” i zmianie długości zapis szedł jako MP4), zaznaczenie ≤ 15 s
+sprawdz(await v(() => !kadr && !wyciszenia.length && !rozmycia.length && formatZapisu === "webp" && sciezkiGlosu.every((s) => s.glosnosc === 1) && zakres.koniec - zakres.start <= ANIMACJA_MAX + 0.01 && !$("cofnij-edycje").disabled),
+  `„Cofnij wszystko” nie cofa zmian albo gubi WebP: ${await v(() => JSON.stringify({ formatZapisu, zakres, kadr }))}`);
+// Zmiana długości po cofnięciu i zapis — dalej WebP
+{
+  const przed = await v(() => (window.__zlecenia || []).length);
+  await v(() => przesun("koniec", zakres.koniec - 2));
+  await strona.click("#eksportuj");
+  await strona.waitForFunction((n) => (window.__zlecenia || []).length > n, przed);
+  sprawdz((await v(() => window.__zlecenia.at(-1).format)) === "webp", "zapis po „Cofnij wszystko” i zmianie długości nie jest WebP");
+  await strona.waitForFunction(() => !eksportTrwa && !$("wynik").hidden);
+  await strona.click("#wynik-wroc");
+  await strona.click("#cofnij-edycje");
+}
+// Gdy poza formatem nie ma już czego cofać, kolejne kliknięcie wraca do MP4 i czystego klipu
+await strona.click("#cofnij-edycje");
+sprawdz(await v(() => !zmiany() && formatZapisu === "mp4" && !przyciete() && $("cofnij-edycje").disabled), `drugie „Cofnij wszystko” nie wraca do MP4: ${await v(() => JSON.stringify({ formatZapisu, zakres, dlugosc, z: zmiany(), ct: $("wideo").currentTime }))}`);
 
 // Ściszanie fragmentu (1.5.8): przeciągnięcie w bok po wykresie ścieżki zaznacza fragment, okienko ma sam suwak
 const fala0 = await strona.locator(".fala").first().boundingBox();
