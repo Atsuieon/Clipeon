@@ -113,6 +113,10 @@ const PIERWSZA_KLATKA_DO: Duration = Duration::from_secs(10);
 const ALARM_PO: Duration = Duration::from_secs(5);
 /// …a przy chwilowej utracie dostępu do ekranu (okno UAC, ekran blokady) dopiero po tylu
 const ALARM_PO_CHWILOWYM: Duration = Duration::from_secs(60);
+/// Opis problemu, gdy komputerowi zabrakło pamięci (zamiast surowego błędu ffmpeg)
+const PROBLEM_PAMIECI: &str = "w komputerze skończyła się pamięć (RAM), zamknij jakiś duży program";
+/// Najkrótsza przerwa między restartami nagrywania przy braku pamięci
+const BRAK_PAMIECI_PRZERWA: Duration = Duration::from_secs(10);
 /// Problem w tym czasie od startu sesji = ta droga przechwytywania nie działa na tym komputerze
 const ROZRUCH_DROGI: Duration = Duration::from_secs(15);
 /// Tyle czasu wybranej gry nie może być, zanim uznamy, że się zamknęła
@@ -738,7 +742,7 @@ impl Rdzen {
                     // ekranu) odkłada drogę tylko na jakiś czas — dawniej odrzucała ją do końca uruchomienia
                     // i żółta ramka zostawała do restartu Clipeona.
                     if droga != Droga::Potok && tylko.is_none() {
-                        if wideo::chwilowy(&ostatni_blad) {
+                        if wideo::przejsciowy(&ostatni_blad) {
                             odlozone.push(droga);
                         } else {
                             odrzucone.insert((monitor.clone(), droga));
@@ -1317,7 +1321,10 @@ impl Rdzen {
                 let problem = r.problem_nagrywania(po_uspieniu);
                 // Inne błędy (skrót zajęty, brak dźwięku) też zasługują na alarm, ale nie na restart
                 let inny_blad = r.zamek().bledy.iter().find(|(k, _)| **k != "nagrywanie").map(|(_, v)| v.clone());
-                let chwilowy = problem.as_deref().is_some_and(wideo::chwilowy);
+                let chwilowy = problem.as_deref().is_some_and(wideo::przejsciowy);
+                // Komputerowi zabrakło pamięci: mówimy to wprost zamiast surowego błędu ffmpeg
+                let brak_pamieci = problem.is_some() && wideo::niedawno_brak_pamieci();
+                let problem = if brak_pamieci { Some(PROBLEM_PAMIECI.to_string()) } else { problem };
                 let prog_alarmu = if chwilowy { ALARM_PO_CHWILOWYM } else { ALARM_PO };
 
                 if let Some(powod) = &problem {
@@ -1331,7 +1338,9 @@ impl Rdzen {
                                 w.wznawianie = None;
                                 w.bledy.insert("nagrywanie", format!("Nie nagrywa: {powod} — ponawiam…"));
                             } else {
-                                w.wznawianie = Some(if chwilowy {
+                                w.wznawianie = Some(if brak_pamieci {
+                                    "za mało pamięci w komputerze — czekam, aż się zwolni".to_string()
+                                } else if chwilowy {
                                     "ekran chwilowo niedostępny (np. okno UAC albo ekran blokady)".to_string()
                                 } else {
                                     powod.clone()
@@ -1339,7 +1348,8 @@ impl Rdzen {
                             }
                         }
                         r.uruchom();
-                        nastepna_proba = Instant::now() + przerwa;
+                        // Bez pamięci restart co 2 s tylko dokłada procesów: czekamy co najmniej 10 s
+                        nastepna_proba = Instant::now() + if brak_pamieci { przerwa.max(BRAK_PAMIECI_PRZERWA) } else { przerwa };
                         przerwa = (przerwa * 2).min(Duration::from_secs(30));
                     } else if od.elapsed() >= prog_alarmu && !r.zamek().bledy.contains_key("nagrywanie") {
                         {
@@ -1657,7 +1667,11 @@ impl Rdzen {
         if let Some(c) = cpu {
             t.push_str(&format!("; procesor: {c}"));
         }
-        crate::dziennik::info(&t.replace(". ", ", "));
+        let mut t = t.replace(". ", ", ");
+        if let Some(p) = crate::pomiar::opis_pamieci() {
+            t.push_str(&format!("; pamięć: {p}"));
+        }
+        crate::dziennik::info(&t);
     }
 
     /// Opis do zgłoszenia błędu: wersje, sprzęt, ustawienia, wyniki prób i końcówka dziennika.

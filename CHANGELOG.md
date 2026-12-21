@@ -1,5 +1,10 @@
 # Zmiany
 
+## 1.6.3
+
+- **Clipeon nie pada, gdy w komputerze skończy się pamięć.** Gdy inny program (np. Krita z dużym obrazem) zajął całą pamięć RAM i plik stronicowania, nagrywanie przerywało się błędem „Cannot allocate memory”. Clipeon uznawał wtedy enkoder karty za zepsuty, sprawdzał po kolei wszystkie inne (każdy to nowy proces ffmpeg i do 15 s czekania), przechodził na gorszy enkoder i w końcu sam padał. Teraz rozpoznaje brak pamięci: nie skreśla enkodera ani sposobu nagrywania, nie uruchamia prób, restartuje nagrywanie najwyżej co 10 s i pokazuje wprost „W komputerze skończyła się pamięć (RAM), zamknij jakiś duży program”. Powtórka sprzed przerwy zostaje w buforze.
+- Dziennik co minutę pokazuje, ile pamięci zajmuje Clipeon i ffmpeg oraz ile jej zostało w komputerze, a przy braku pamięci zapisuje jej stan — widać, kto ją zajął.
+
 ## 1.6.2
 
 - **Lista wyboru gry nie chowa się już pod kartami.** Rozwijana lista przy przycisku gry (Automatycznie / gry) była przykryta przez karty Ustawień i prześwitywała — teraz leży nad wszystkim i rozmywa to, co pod nią.

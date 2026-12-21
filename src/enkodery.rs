@@ -168,6 +168,11 @@ fn wynik_przy(e: &'static Enkoder, p: Proba) -> Wynik {
                 w.insert(klucz, (z.ok, z.powod.clone(), Instant::now() + PORAZKA_WAZNA));
                 return if z.ok { Wynik::Dziala } else { Wynik::NieDziala(z.powod) };
             }
+    // Przed chwilą zabrakło pamięci w komputerze: próba (nowy ffmpeg, sesja na karcie) też by padła, a każda
+    // dokłada procesów. Nic nie zapisujemy — strażnik spróbuje znowu, gdy pamięć się zwolni.
+    if crate::wideo::niedawno_brak_pamieci() {
+        return Wynik::NieDziala("za mało pamięci w komputerze".into());
+    }
     let wczesniej_dzialal = p.tekstura.is_some_and(|k| p.ekran.is_some() && dzialal_z_tekstura(e, k));
     let wynik = if wbudowany(e) {
         proba_z_ponowieniem(e, p)
@@ -186,6 +191,11 @@ fn wynik_przy(e: &'static Enkoder, p: Proba) -> Wynik {
         ));
         w.insert(klucz, (false, powod.clone(), Instant::now() + PORAZKA_EKRANU_WAZNA));
         return Wynik::EkranNiedostepny(powod);
+    }
+    if !ok && crate::wideo::po_braku_pamieci(&powod) {
+        // Brak pamięci nic nie mówi o enkoderze: nie nadpisujemy wyniku z dysku i pamiętamy krótko
+        w.insert(klucz, (false, powod.clone(), Instant::now() + PORAZKA_EKRANU_WAZNA));
+        return Wynik::NieDziala(powod);
     }
     if !ok && crate::ffmpeg::to_blokada(&powod) {
         // Windows nie dał uruchomić ffmpeg: to nic nie mówi o enkoderze. Nie nadpisujemy wyniku z dysku
