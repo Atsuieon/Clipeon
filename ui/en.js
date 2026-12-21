@@ -30,7 +30,7 @@ window.SLOWNIK_EN = {
   "Nagrywanie zacznie się od nowa": "Recording will start over",
   "Zmień": "Change",
   "Zapisz klip i zmień": "Save clip and change",
-  "Zapisano. Nagrywanie trwa dalej.": "Saved. Recording continues.",
+  "Zapisano, nagrywanie od nowa.": "Saved, recording restarted.",
   "Liczby i ustawienia zaawansowane": "Numbers and advanced settings",
   "Dla nerdów": "For nerds",
   "Jakość nagrywania": "Recording quality",

@@ -3883,7 +3883,7 @@ async function zapiszUstawienia() {
     cfg = nowy;
     zapisane = { ...nowy, autostart };
     p.classList.add("zapisano");
-    $("komunikat").textContent = restart ? "Zapisano." : "Zapisano. Nagrywanie trwa dalej.";
+    $("komunikat").textContent = restart ? "Zapisano, nagrywanie od nowa." : "Zapisano.";
     clearTimeout(odswiezPasekZapisu.t);
     odswiezPasekZapisu.t = setTimeout(() => {
       p.classList.remove("zapisano");

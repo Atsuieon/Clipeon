@@ -959,7 +959,7 @@ await strona.click('label:has(#animowane-tlo)');
 await strona.click("#zapisz-ustawienia");
 await strona.waitForTimeout(100);
 sprawdz(await strona.isVisible("#tlo"), "włączenie „Animowane tło” nie przywraca tła");
-sprawdz((await strona.textContent("#komunikat")).includes("trwa dalej") && (await strona.isHidden("#pytanie-restart")), "zmiana bez wpływu na nagrywanie pyta o restart albo nie mówi, że nagrywanie trwa dalej");
+sprawdz((await strona.textContent("#komunikat")) === "Zapisano." && (await strona.isHidden("#pytanie-restart")), "zmiana bez wpływu na nagrywanie pyta o restart albo mówi o restarcie");
 
 // Zmiana jakości: pytanie, czy najpierw zapisać klip (ostatnie sekundy z bufora przepadną)
 await strona.evaluate(() => (window.__restart = true));
@@ -975,7 +975,7 @@ await strona.waitForTimeout(100);
 await strona.click("#restart-klip");
 await strona.waitForTimeout(150);
 sprawdz((await strona.evaluate(() => window.__klipyZeSkrotu)) === 1 && (await strona.evaluate((z) => JSON.stringify(window.__zapisane) !== z, zapisyPrzed)), "„Zapisz klip i zmień” nie zapisało klipu albo ustawień");
-sprawdz((await strona.textContent("#komunikat")).includes("wystartowało"), "po restarcie pasek nie mówi, że nagrywanie wystartowało od nowa");
+sprawdz((await strona.textContent("#komunikat")).includes("od nowa"), "po restarcie pasek nie mówi, że nagrywanie wystartowało od nowa");
 await strona.evaluate(() => (window.__restart = false));
 await strona.click('label:has(#animowane-tlo)');
 await strona.click("#zapisz-ustawienia");
