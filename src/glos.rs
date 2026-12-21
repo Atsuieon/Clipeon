@@ -183,10 +183,10 @@ pub fn nagraj_probke(od_nowa: bool) -> Result<Nauka, String> {
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
         if start.elapsed() >= CZEKANIE_NA_MIKROFON && !PROBKI_PRZYSZLY.load(Ordering::SeqCst) {
-            break Err("Mikrofon się nie nagrywa. Włącz „Mój mikrofon” i zapisz ustawienia, a potem spróbuj jeszcze raz.".into());
+            break Err("Mikrofon wyłączony. Włącz „Mój mikrofon”.".into());
         }
         if start.elapsed() >= CZEKANIE_NA_PROBKE {
-            break Err("Nic nie usłyszałem. Powiedz frazę wyraźnie, z krótką przerwą przed i po.".into());
+            break Err("Nic nie słychać. Jeszcze raz.".into());
         }
     };
     wyslij(Wiadomosc::Nauka(None));
@@ -212,7 +212,7 @@ pub fn nagraj_probke(od_nowa: bool) -> Result<Nauka, String> {
     ));
     let (min, max) = (dlugosci.iter().min().copied().unwrap_or(0), dlugosci.iter().max().copied().unwrap_or(0));
     if max > min * 2 || rozrzut > najlepszy * ODSTAJE_RAZY {
-        return Err("Te trzy powtórzenia za bardzo się różnią (może coś przerwało). Spróbuj jeszcze raz, w ciszy.".into());
+        return Err("Powtórzenia za bardzo się różnią. Jeszcze raz.".into());
     }
     // Głośność frazy: środkowa z trzech prób
     let mut szczyty = std::mem::take(&mut *NAUKA_SZCZYTY.lock().unwrap_or_else(|e| e.into_inner()));

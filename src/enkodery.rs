@@ -50,7 +50,7 @@ pub const KANDYDACI: &[Enkoder] = &[
         kodek: Kodek::H264,
         ffmpeg: "h264_mf",
     },
-    e("h264_mf", "H.264 — procesor (wolniejsze, gdy karta nie działa)", Kodek::H264),
+    e("h264_mf", "H.264 — procesor", Kodek::H264),
     // Gdy Windows nie ma Media Foundation (wydania „N” bez Media Feature Pack)
     e("libopenh264", "H.264 — procesor, OpenH264 (gdy Windows nie ma kodeków)", Kodek::H264),
     e("libx264", "H.264 — procesor, x264", Kodek::H264),
@@ -168,6 +168,11 @@ fn wynik_przy(e: &'static Enkoder, p: Proba) -> Wynik {
                 w.insert(klucz, (z.ok, z.powod.clone(), Instant::now() + PORAZKA_WAZNA));
                 return if z.ok { Wynik::Dziala } else { Wynik::NieDziala(z.powod) };
             }
+    // Przed chwilą zabrakło pamięci w komputerze: próba (nowy ffmpeg, sesja na karcie) też by padła, a każda
+    // dokłada procesów. Nic nie zapisujemy — strażnik spróbuje znowu, gdy pamięć się zwolni.
+    if crate::wideo::niedawno_brak_pamieci() {
+        return Wynik::NieDziala("za mało pamięci w komputerze".into());
+    }
     let wczesniej_dzialal = p.tekstura.is_some_and(|k| p.ekran.is_some() && dzialal_z_tekstura(e, k));
     let wynik = if wbudowany(e) {
         proba_z_ponowieniem(e, p)
@@ -186,6 +191,11 @@ fn wynik_przy(e: &'static Enkoder, p: Proba) -> Wynik {
         ));
         w.insert(klucz, (false, powod.clone(), Instant::now() + PORAZKA_EKRANU_WAZNA));
         return Wynik::EkranNiedostepny(powod);
+    }
+    if !ok && crate::wideo::po_braku_pamieci(&powod) {
+        // Brak pamięci nic nie mówi o enkoderze: nie nadpisujemy wyniku z dysku i pamiętamy krótko
+        w.insert(klucz, (false, powod.clone(), Instant::now() + PORAZKA_EKRANU_WAZNA));
+        return Wynik::NieDziala(powod);
     }
     if !ok && crate::ffmpeg::to_blokada(&powod) {
         // Windows nie dał uruchomić ffmpeg: to nic nie mówi o enkoderze. Nie nadpisujemy wyniku z dysku
@@ -498,12 +508,12 @@ pub fn do_nagrywania(wybrany: &str, w: u32, h: u32) -> Wybor {
         return Wybor { nazwa: n, w, h };
     }
     if let Some(n) = najlepszy_przy(Kodek::Hevc, p) {
-        ostrzez(format!("Ekran {w}×{h} jest za duży dla H.264 na tej karcie — Clipeon nagrywa go w HEVC."));
+        ostrzez(format!("Ekran {w}×{h} za duży dla H.264 — nagrywam w HEVC."));
         return Wybor { nazwa: n, w, h };
     }
     if let Some((mw, mh)) = zmniejszony(w, h)
         && let Some(n) = najlepszy_przy(Kodek::H264, Proba::zwykla(mw, mh)) {
-            ostrzez(format!("Ekran {w}×{h} jest za duży dla enkodera — Clipeon nagrywa go zmniejszony do {mw}×{mh}."));
+            ostrzez(format!("Ekran {w}×{h} za duży — nagrywam w {mw}×{mh}."));
             return Wybor { nazwa: n, w: mw, h: mh };
         }
     Wybor { nazwa: ZAPASOWY, w, h }

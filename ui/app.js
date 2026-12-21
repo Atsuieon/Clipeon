@@ -224,11 +224,11 @@ function pokazStan(s) {
   $("status-mik").innerHTML = ikona(uwagaMik ? "mikrofon" : "mikrofonWyl");
   $("status-mik").hidden = s.mikrofon !== false && !uwagaMik;
   $("status-mik").classList.toggle("uwaga", !!uwagaMik);
-  $("status-mik").title = uwagaMik || "Mikrofon nie jest nagrywany — włączysz go w Ustawieniach → Dźwięk";
+  $("status-mik").title = uwagaMik || "Mikrofon wyłączony";
   $("status").title = s.bledy.length
     ? s.bledy.join("\n")
     : s.przelaczanie && !s.wznawianie
-      ? `Windows zmienił urządzenie dźwięku (np. po zamknięciu gry). Clipeon przełącza na nowe: ${s.przelaczanie}. Obraz nagrywa się dalej.`
+      ? `Nowe urządzenie dźwięku: ${s.przelaczanie}.`
       : "";
   $("pauza").innerHTML = s.pauza ? zIkona("graj", "Wznów") : zIkona("pauza", "Wstrzymaj");
   $("zapisz-klip").disabled = !s.nagrywa;
@@ -255,7 +255,7 @@ function pokazFilm(s) {
     ? "Składam nagranie w jeden plik"
     : trwa
       ? `Zakończ film i zapisz go${skrot}`
-      : `Nagraj film: nagrywa bez przerwy, aż klikniesz jeszcze raz${skrot}. Klipy działają w tym czasie jak zwykle.`;
+      : `Nagraj film${skrot}.`;
   b.setAttribute("aria-label", s.film_zapis ? "Zapisuję film" : trwa ? "Zakończ film" : "Nagraj film");
   odswiezPrzyciskFilmu();
   // Zegar tyka tylko, gdy film trwa
@@ -271,7 +271,7 @@ function pokazFilm(s) {
   $("skrot-znacznika-uwaga").textContent = s.skrot_znacznika_blad || "";
   // Zapisany film jest zmniejszany w tle do formatu z ustawień
   $("film-zmniejszanie").hidden = s.film_zmniejszanie == null;
-  $("film-zmniejszanie").textContent = `Zmniejszam ostatni film: ${s.film_zmniejszanie ?? 0}%. Do końca jest w bibliotece w pełnej jakości.`;
+  $("film-zmniejszanie").textContent = `Zmniejszam film: ${s.film_zmniejszanie ?? 0}%`;
 }
 
 const formatDlugi = (s) => {
@@ -308,7 +308,7 @@ function pokazDroge(s) {
   $("metoda-teraz").textContent = !nazwa
     ? ""
     : s.ramka
-      ? `Teraz: ${nazwa}. Ten sposób pokazuje na tym Windows ramkę wokół nagrywanego obrazu; Clipeon wróci do Desktop Duplication, gdy tylko znów zadziała.`
+      ? `Teraz: ${nazwa} (z ramką).`
       : `Teraz: ${nazwa}.`;
 }
 
@@ -545,8 +545,8 @@ function opiszPustaListe() {
   $("pusto-tekst").textContent = !filmy
     ? `Naciśnij ${cfg.skrot} w grze, aby zapisać ostatnie ${cfg.bufor_sekundy} s.`
     : cfg.skrot_filmu
-      ? `Naciśnij ${cfg.skrot_filmu} albo kliknij „Nagraj film”, aby nagrywać bez przerwy. Ten sam skrót kończy nagranie.`
-      : "Kliknij „Nagraj film”, aby nagrywać bez przerwy, aż klikniesz jeszcze raz.";
+      ? `${cfg.skrot_filmu} albo „Nagraj film”.`
+      : "Kliknij „Nagraj film”.";
 }
 
 async function wczytajKlipy() {
@@ -1423,7 +1423,7 @@ function zamknijOdtwarzacz() {
 }
 
 // Komunikat tylko przy prawdziwym braku obsługi kodeka (nie przy celowym zwolnieniu pliku w trakcie zapisu)
-const BRAK_PODGLADU = "Ten klip nie odtwarza się w podglądzie (HEVC wymaga rozszerzenia HEVC z Microsoft Store). Przycinanie i kompresja nadal działają.";
+const BRAK_PODGLADU = "Brak podglądu HEVC (rozszerzenie HEVC z Microsoft Store).";
 $("wideo").addEventListener("error", () => {
   const v = $("wideo");
   if (!odtwarzany || !v.getAttribute("src") || eksportTrwa || !v.error || v.error.code !== 4) return;
@@ -1605,7 +1605,7 @@ function odswiezEdytor() {
       : b.disabled
         ? "Zmień coś w klipie, żeby zapisać nową wersję."
         : !animacja() && !$("zachowaj").checked
-          ? "Nowa wersja zastąpi oryginał (oryginał trafi do Kosza)."
+          ? "Oryginał pójdzie do Kosza."
           : "";
   }
   // GIF / WebP nie mają dźwięku
@@ -1788,7 +1788,7 @@ async function przygotujGlosnosc(klip) {
     s.el.className = "sciezka";
     s.el.innerHTML =
       `<div class="sciezka-opis"><span>${nazwa}</span><button type="button" class="wycisz"></button></div>` +
-      `<div class="fala" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-label="Głośność: ${nazwa} (przeciągnij w górę lub w dół, strzałki ↑ ↓)" title="Wyciszenie kawałka: kliknij początek i koniec albo przeciągnij w bok">` +
+      `<div class="fala" role="slider" tabindex="0" aria-valuemin="0" aria-valuemax="200" aria-label="Głośność: ${nazwa} (przeciągnij w górę lub w dół, strzałki ↑ ↓)" title="Wycisz: klik początek i koniec">` +
       `<canvas></canvas><div class="fala-poza"></div><div class="fala-poza"></div><div class="fala-glowica"></div>` +
       `<div class="fala-linia"><span class="fala-procent"></span></div></div><div></div>`;
     s.pole = s.el.querySelector(".fala");
@@ -2363,7 +2363,7 @@ const silaRozmycia = (h) => Math.round(Math.max(h, 360) / 40);
 function przelaczRozmywanie(wlacz = !rozmywanie) {
   if (wPelnym()) return;
   if (wlacz) ukryjWynik();
-  if (wlacz && !wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — rozmycie niedostępne");
+  if (wlacz && !wymiaryKlipu()[0]) return dymek("Rozmycie niedostępne");
   rozmywanie = wlacz;
   if (rozmywanie) {
     $("wideo").pause();
@@ -2771,7 +2771,7 @@ function odswiezZnaczkiZmian() {
     const z = Array.isArray(zapis.zakres) ? zapis.zakres : null;
     const dl = z ? Math.max(Math.round(z[1] - z[0]), 1) : 0;
     zn.textContent = dl ? `Niezapisane zmiany · ${dl} s` : "Niezapisane zmiany";
-    zn.title = "Edytor pamięta Twoje zmiany tego klipu — otwórz go, żeby je zapisać albo cofnąć";
+    zn.title = "Niezapisane zmiany";
   }
 }
 
@@ -2873,7 +2873,7 @@ function przytnijDoAnimacji(cicho = false) {
   const start = Math.min(Math.max(v.currentTime, zakres.start), Math.max(zakres.koniec - ANIMACJA_MAX, 0));
   zakres = { start, koniec: Math.min(start + ANIMACJA_MAX, dlugosc) };
   v.currentTime = zakres.start;
-  if (!cicho) dymek(`Zaznaczyłem ${ANIMACJA_MAX} s — przesuń uchwyty, żeby wybrać inny fragment`);
+  if (!cicho) dymek(`Zaznaczono ${ANIMACJA_MAX} s`);
 }
 
 // ---------- Edytor: kadrowanie ----------
@@ -2942,7 +2942,7 @@ function kadrNaSrodku() {
 function przelaczKadrowanie() {
   // W pełnym ekranie kadrowanie jest schowane (ramka wraca po wyjściu z pełnego ekranu)
   if (wPelnym()) return;
-  if (!wymiaryKlipu()[0]) return dymek("Nie znam rozmiaru obrazu tego klipu — kadrowanie niedostępne");
+  if (!wymiaryKlipu()[0]) return dymek("Kadrowanie niedostępne");
   kadrowanie = !kadrowanie;
   if (kadrowanie) ukryjWynik();
   if (kadrowanie && !kadr) kadr = kadrNaSrodku();
@@ -3548,7 +3548,7 @@ for (const [id, lista] of Object.entries(PRESETY)) {
   wlasne.tabIndex = -1;
   wlasne.hidden = true;
   wlasne.innerHTML = "<span>Własne</span><small></small>";
-  wlasne.title = "Własne klatki/s i Mb/s — zmienisz je po włączeniu „Dla nerdów”";
+  wlasne.title = "Własne ustawienia (Dla nerdów)";
   kontener.append(wlasne);
 }
 
@@ -3697,17 +3697,17 @@ async function wczytajUstawienia() {
 function odswiezFormularz() {
   $("sprz-dni").disabled = !$("sprz-dni-wl").checked;
   $("sprz-gb").disabled = !$("sprz-gb-wl").checked;
-  $("mikrofon-uwaga").textContent = $("mikrofon").checked ? "" : "Mikrofon jest wyłączony. Wybranie urządzenia go włączy.";
+  $("mikrofon-uwaga").textContent = $("mikrofon").checked ? "" : "Mikrofon wyłączony.";
   odswiezUwageGlosu();
   const uwagi = {
-    hevc_amf: "Podgląd w Clipeonie wymaga rozszerzenia HEVC z Microsoft Store, a Discord w przeglądarce może takiego klipu nie odtworzyć.",
-    av1_amf: "Karty Radeon RX 7000 zapisują ten format w 1920×1082 — na dole klipu są 2 czarne linie.",
+    hevc_amf: "Podgląd wymaga rozszerzenia HEVC. Discord w przeglądarce może nie odtworzyć.",
+    av1_amf: "Radeon RX 7000: 2 czarne linie na dole.",
   };
   // Monitor z HDR: klip jest w zwykłych kolorach (SDR), więc może wyglądać inaczej niż gra
   const hdr = JSON.parse($("monitor").dataset.hdr || "[]");
   const zHdr = [$("monitor").value, $("monitor-pulpitu").value].some((v) => hdr.includes(v));
   $("monitor-uwaga").textContent = zHdr
-    ? "Ten monitor ma włączony HDR. Klipy zapisują się w zwykłych kolorach (SDR), więc mogą wyglądać na bledsze niż w grze."
+    ? "HDR włączony. Klipy są w SDR."
     : "";
   // Film nagrywa się w jakości trybu, który jest teraz włączony
   const pulpit = stan.tryb === "pulpit";
@@ -3718,8 +3718,8 @@ function odswiezFormularz() {
   const naGodzine = (udzial) => formatMB(((Number(mbpsFilmu) || 0) * 1e6 * udzial + 480e3) / 8 * 3600);
   const film = {
     bez_zmian: `Godzina filmu zajmie ok. ${naGodzine(1)}.`,
-    hevc: `Godzina filmu zajmie ok. ${naGodzine(0.45)} zamiast ${naGodzine(1)}. Podgląd HEVC w Clipeonie wymaga rozszerzenia HEVC z Microsoft Store.`,
-    av1: `Godzina filmu zajmie ok. ${naGodzine(0.33)} zamiast ${naGodzine(1)}. AV1 odtwarza Clipeon, przeglądarki i Discord; starsze programy mogą go nie otworzyć.`,
+    hevc: `Godzina: ok. ${naGodzine(0.45)} zamiast ${naGodzine(1)}. Podgląd wymaga rozszerzenia HEVC.`,
+    av1: `Godzina: ok. ${naGodzine(0.33)} zamiast ${naGodzine(1)}. Starsze programy mogą nie otworzyć.`,
   };
   $("format-filmu-uwaga").textContent = film[$("format-filmu").value] || "";
   // Szacunek RAM bufora: obraz (bitrate) + dźwięk (160 kb/s na ścieżkę)
@@ -3727,13 +3727,13 @@ function odswiezFormularz() {
   $("dzwiek-osobno").disabled = !$("dzwiek").checked;
   const sciezki = Number($("dzwiek").checked) * (1 + Number($("dzwiek-osobno").checked)) + Number($("mikrofon").checked);
   const ram = (mbps) => formatMB((s * ((Number(mbps) || 0) * 1e6 + sciezki * 160e3)) / 8);
-  $("ram").textContent = `Zajmuje to ok. ${ram($("bitrate").value)} pamięci RAM w trybie Gra i ${ram($("bitrate-pulpitu").value)} w trybie Pulpit.`;
+  $("ram").textContent = `RAM: ok. ${ram($("bitrate").value)} (Gra), ${ram($("bitrate-pulpitu").value)} (Pulpit).`;
   // Więcej klatek niż odświeżanie ekranu nic nie da: ekran nie pokazuje nowych obrazów częściej
   const hzEkranu = (id) => (monitoryLista.find((m) => (id ? m.id === id : m.glowny)) || {}).hz || 0;
   for (const [pole, ekran, uwaga] of [["fps", "monitor", "hz-gry"], ["fps-pulpitu", "monitor-pulpitu", "hz-pulpitu"]]) {
     const hz = hzEkranu($(ekran).value);
     $(uwaga).textContent = hz && Number($(pole).value) > hz
-      ? `Ten ekran odświeża się ${hz} razy na sekundę, więc nagranie i tak będzie miało najwyżej ${hz} różnych klatek na sekundę.`
+      ? `Ekran ma ${hz} Hz, więc najwyżej ${hz} kl./s.`
       : "";
   }
   const wybrany = $("enkoder").value;
@@ -3833,7 +3833,7 @@ function odswiezPasekZapisu() {
 function pytajORestart() {
   const s = cfg?.bufor_sekundy || 30;
   const ile = s >= 60 ? `${Math.floor(s / 60)} min${s % 60 ? ` ${s % 60} s` : ""}` : `${s} s`;
-  $("restart-opis").textContent = `Ostatnie ${ile} z bufora przepadnie. Zapisz je jako klip, jeśli chcesz je zachować.`;
+  $("restart-opis").textContent = `Ostatnie ${ile} z bufora przepadnie.`;
   $("pytanie-restart").hidden = false;
   $("restart-klip").focus();
   return new Promise((gotowe) => {
@@ -3883,7 +3883,7 @@ async function zapiszUstawienia() {
     cfg = nowy;
     zapisane = { ...nowy, autostart };
     p.classList.add("zapisano");
-    $("komunikat").textContent = restart ? "Zapisano. Nagrywanie wystartowało z nowymi ustawieniami." : "Zapisano. Nagrywanie trwa dalej.";
+    $("komunikat").textContent = restart ? "Zapisano, nagrywanie od nowa." : "Zapisano.";
     clearTimeout(odswiezPasekZapisu.t);
     odswiezPasekZapisu.t = setTimeout(() => {
       p.classList.remove("zapisano");
@@ -3986,8 +3986,8 @@ let naukaGlosu = false;
 
 function pokazStanGlosu(tekst) {
   $("glos-stan").textContent = tekst ?? (glosNauczona
-    ? "Nauczona. Powiedz ją w grze, a Clipeon zapisze klip. Możesz też nauczyć go nowej."
-    : "Kliknij „Naucz frazy” i powiedz ją 3 razy, z krótką przerwą przed i po.");
+    ? "Nauczona."
+    : "Kliknij „Naucz frazy” i powiedz ją 3 razy.");
   $("glos-naucz").textContent = glosNauczona ? "Naucz od nowa" : "Naucz frazy";
   $("glos-usun").hidden = !glosNauczona;
   odswiezUwageGlosu();
@@ -3995,8 +3995,8 @@ function pokazStanGlosu(tekst) {
 
 function odswiezUwageGlosu() {
   const uwaga = !$("glos").checked ? ""
-    : !$("mikrofon").checked ? "Działa tylko, gdy nagrywa się „Mój mikrofon” (Ustawienia → Dźwięk)."
-    : !glosNauczona ? "Najpierw naucz Clipeona swojej frazy — przycisk poniżej."
+    : !$("mikrofon").checked ? "Wymaga „Mój mikrofon”."
+    : !glosNauczona ? "Najpierw naucz frazy."
     : "";
   $("glos-uwaga").textContent = uwaga;
   $("glos-uwaga").hidden = !uwaga;
@@ -4013,11 +4013,11 @@ $("glos-naucz").addEventListener("click", async () => {
       const w = await invoke("glos_probka", { odNowa: i === 0 });
       if (w.gotowe) glosNauczona = true;
     }
-    pokazStanGlosu("Gotowe! Powiedz frazę w grze, a Clipeon zapisze klip.");
+    pokazStanGlosu("Gotowe!");
     if (!$("glos").checked) {
       $("glos").checked = true;
       odswiezFormularz();
-      $("glos-stan").textContent = "Gotowe! Zapisz zmiany, żeby włączyć zapisywanie klipu głosem.";
+      $("glos-stan").textContent = "Gotowe! Zapisz zmiany.";
     }
   } catch (e) {
     pokazStanGlosu(String(e?.message || e));
@@ -4144,7 +4144,7 @@ function odswiezPrzyciskZapisu() {
 $("odswiez").innerHTML = ikona("odswiez");
 $("otworz-folder").innerHTML = zIkona("folder", "Folder");
 for (const [id, ik, tytul] of [
-  ["odtw-kopiuj", "kopiuj", "Kopiuj plik klipu (Ctrl+C) — potem Ctrl+V w Discordzie"],
+  ["odtw-kopiuj", "kopiuj", "Kopiuj plik (Ctrl+C)"],
   ["odtw-folder", "folder", "Pokaż w folderze"],
   ["odtw-usun", "kosz", "Usuń"],
 ]) {
@@ -4182,7 +4182,7 @@ function pokazAktualizacje(w) {
   $("aktualizuj-teraz").hidden = !w;
   if (w) {
     b.innerHTML = zIkona("pobierz", `Aktualizuj do ${w.wersja}`);
-    b.title = "Pobierz i zainstaluj nową wersję. Clipeon uruchomi się ponownie sam.";
+    b.title = "Zainstaluj nową wersję";
     $("akt-wynik").textContent = `Dostępna wersja ${w.wersja}`;
   }
 }

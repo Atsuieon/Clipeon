@@ -632,8 +632,9 @@ fn czytaj_strumien(mut o: Odczyt) {
                     // Chwilowa utrata dostępu do ekranu (UAC, blokada) to nie wina enkodera. Tak samo
                     // przechwytywanie w ffmpeg, które nie dało ani jednej klatki („received no packets”):
                     // enkoder nie dostał obrazu, więc nie ma za co go zapominać (Desktop Duplication
-                    // po zmianie trybu ekranu potrafi przez chwilę nic nie dawać)
-                    if !chwilowy(&opis) && !bez_obrazu_z_przechwytywania(o.droga, nr, &opis) {
+                    // po zmianie trybu ekranu potrafi przez chwilę nic nie dawać). I brak pamięci w komputerze:
+                    // wtedy pada każdy enkoder, a sprawdzanie wszystkich po kolei tylko dokłada procesów
+                    if !przejsciowy(&opis) && !bez_obrazu_z_przechwytywania(o.droga, nr, &opis) {
                         enkodery::zapomnij(o.enkoder);
                     }
                     (o.zglos)(if opis.is_empty() {
@@ -684,6 +685,65 @@ pub fn chwilowy(opis: &str) -> bool {
         // Błąd „zewnętrznej biblioteki” w wątku filtrów (`fc#`), czyli w ddagrab / gfxcapture: Desktop
         // Duplication traci obraz, gdy gra przełącza pełny ekran albo rozdzielczość (enkoder jest w porządku)
         || (o.contains("[fc#") && (o.contains("-542398533") || o.contains("external library")))
+}
+
+/// Komputerowi skończyła się pamięć (RAM + plik stronicowania): ffmpeg nie dostaje bufora na klatkę
+/// („Cannot allocate memory”), karta nie tworzy sesji enkodera („out of memory”), Windows nie uruchamia
+/// nowego procesu („The paging file is too small”, os error 1455). Enkoder i droga są w porządku.
+pub fn brak_pamieci(opis: &str) -> bool {
+    let o = opis.to_lowercase();
+    [
+        "cannot allocate memory",
+        "out of memory",
+        "not enough memory",
+        "paging file is too small",
+        "plik stronicowania jest za mały",
+        "za mało pamięci",
+        "insufficient system resources",
+        "0x8007000e",
+        "os error 8)",
+        "os error 14)",
+        "os error 1450)",
+        "os error 1455)",
+    ]
+    .iter()
+    .any(|x| o.contains(x))
+}
+
+/// Kiedy ostatnio zabrakło pamięci (błąd z opisem jak wyżej albo prawie pełne zadeklarowanie pamięci).
+static BRAK_PAMIECI: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Tyle po braku pamięci każdy błąd nagrywania uznajemy za jego skutek. Przykład z dziennika testera
+/// (RTX 3060 Ti, Krita z dużym obrazem): „Cannot allocate memory” → restart → NVENC „Invalid argument”
+/// (karcie też brakowało pamięci) → Clipeon uznawał NVENC za zepsuty, sprawdzał wszystkie enkodery po kolei
+/// (każdy to nowy ffmpeg, 15 s czekania) i w końcu sam padał.
+const SKUTKI_BRAKU_PAMIECI: Duration = Duration::from_secs(60);
+
+/// Czy ten błąd to (skutek) braku pamięci w komputerze. Zapamiętuje chwilę i przy pierwszym razie
+/// zapisuje do dziennika stan pamięci — widać z niego, kto ją zajął.
+pub fn po_braku_pamieci(opis: &str) -> bool {
+    if brak_pamieci(opis) || crate::pomiar::malo_pamieci() {
+        let pierwszy = BRAK_PAMIECI.zablokuj().replace(Instant::now()).is_none_or(|t| t.elapsed() > SKUTKI_BRAKU_PAMIECI);
+        if pierwszy {
+            crate::dziennik::info(&format!(
+                "Brak pamięci w komputerze — enkodera ani drogi nie uznaję za zepsute. Pamięć: {}",
+                crate::pomiar::opis_pamieci().unwrap_or_else(|| "brak danych".into())
+            ));
+        }
+        return true;
+    }
+    niedawno_brak_pamieci()
+}
+
+/// Czy niedawno zabrakło pamięci (wtedy nie uruchamiamy prób enkoderów i dłużej czekamy z restartem).
+pub fn niedawno_brak_pamieci() -> bool {
+    BRAK_PAMIECI.zablokuj().is_some_and(|t| t.elapsed() < SKUTKI_BRAKU_PAMIECI)
+}
+
+/// Błąd, który nic nie mówi o enkoderze ani o drodze przechwytywania: chwilowa utrata obrazu z ekranu
+/// albo brak pamięci w komputerze.
+pub fn przejsciowy(opis: &str) -> bool {
+    chwilowy(opis) || po_braku_pamieci(opis)
 }
 
 /// ffmpeg zakończył się, zanim przechwytywanie (ddagrab / gfxcapture) dało choć jedną klatkę.
@@ -1072,6 +1132,18 @@ mod testy {
         ));
         // Ten sam kod z enkodera (nie z filtra) to prawdziwy problem enkodera
         assert!(!chwilowy("[vost#0:0/h264_nvenc @ 0x1] Terminating thread with return code -542398533 (Generic error in an external library)"));
+    }
+
+    #[test]
+    fn brak_pamieci_rozpoznany() {
+        // Prawdziwe błędy z dziennika testera (RTX 3060 Ti, 2026-12-20)
+        assert!(brak_pamieci("enkoder wideo przestał działać ([in#0/rawvideo @ 0000023d31eeea00] Error during demuxing: Cannot allocate memory)"));
+        assert!(brak_pamieci("[h264_nvenc @ 000002a3c6ff3600] CreateBitstreamBuffer failed: out of memory (10):"));
+        assert!(brak_pamieci("Nie udało się uruchomić ffmpeg: The paging file is too small for this operation to complete. (os error 1455)"));
+        assert!(brak_pamieci("Nie udało się uruchomić ffmpeg: Plik stronicowania jest za mały, aby ukończyć tę operację. (os error 1455)"));
+        assert!(!brak_pamieci("[vost#0:0/h264_nvenc @ 0x1] Task finished with error code: -22 (Invalid argument)"));
+        assert!(!brak_pamieci("enkoder wideo przestał działać (Error while opening encoder) (os error 80)"));
+        assert!(!chwilowy("Error during demuxing: Cannot allocate memory"));
     }
 
     /// Klatki z dzielnika jako zwykłe wektory (do porównań)

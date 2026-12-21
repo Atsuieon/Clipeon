@@ -773,7 +773,7 @@ impl Czujnik {
         }
         if let Some(n) = &self.zapas {
             u.push((
-                format!("Wybrany mikrofon jest odłączony — Clipeon nagrywa z „{n}”. Wróci na wybrany, gdy tylko się pojawi."),
+                format!("Mikrofon odłączony — nagrywam z „{n}”."),
                 format!("Wybrany odłączony, nagrywam z „{n}”"),
             ));
         }

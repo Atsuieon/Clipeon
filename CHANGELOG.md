@@ -1,5 +1,10 @@
 # Zmiany
 
+## 1.6.3
+
+- Brak RAM nie wywala już Clipeona. Pokazuje „Out of RAM” i wraca sam.
+- Dziennik pokazuje zużycie RAM.
+
 ## 1.6.2
 
 - **Lista wyboru gry nie chowa się już pod kartami.** Rozwijana lista przy przycisku gry (Automatycznie / gry) była przykryta przez karty Ustawień i prześwitywała — teraz leży nad wszystkim i rozmywa to, co pod nią.

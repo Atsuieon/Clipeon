@@ -113,11 +113,9 @@ jobs:
             echo "$zmiany"
             echo
             echo "---"
-            echo "**Windows:** pobierz plik \`Clipeon_*_x64-setup.exe\` poniżej i uruchom go. Instalator nie jest podpisany,"
-            echo "więc Windows SmartScreen może pokazać ostrzeżenie — kliknij *Więcej informacji → Uruchom mimo to*."
+            echo "Pobierz \`Clipeon_*_x64-setup.exe\` i uruchom. SmartScreen: *Więcej informacji → Uruchom mimo to*."
             echo
-            echo "W zestawie: $ffmpeg (LGPL, [FFmpeg-Builds](https://github.com/FFmpeg-Builds/FFmpeg-Builds),"
-            echo "źródła: https://github.com/FFmpeg/FFmpeg/tree/release/8.1)."
+            echo "$ffmpeg (LGPL, [źródła](https://github.com/FFmpeg/FFmpeg/tree/release/8.1))."
           } > opis.md
           cat opis.md
 
