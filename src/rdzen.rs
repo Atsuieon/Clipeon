@@ -114,7 +114,7 @@ const ALARM_PO: Duration = Duration::from_secs(5);
 /// …a przy chwilowej utracie dostępu do ekranu (okno UAC, ekran blokady) dopiero po tylu
 const ALARM_PO_CHWILOWYM: Duration = Duration::from_secs(60);
 /// Opis problemu, gdy komputerowi zabrakło pamięci (zamiast surowego błędu ffmpeg)
-const PROBLEM_PAMIECI: &str = "w komputerze skończyła się pamięć (RAM), zamknij jakiś duży program";
+const PROBLEM_PAMIECI: &str = "Out of RAM";
 /// Najkrótsza przerwa między restartami nagrywania przy braku pamięci
 const BRAK_PAMIECI_PRZERWA: Duration = Duration::from_secs(10);
 /// Problem w tym czasie od startu sesji = ta droga przechwytywania nie działa na tym komputerze
@@ -135,7 +135,7 @@ const PRZELACZANIE_WIDAC: Duration = Duration::from_secs(2);
 /// Dymek o problemie z mikrofonem pokazujemy najwyżej raz na tyle czasu (uwaga przy statusie zostaje)
 const DYMEK_MIKROFONU_CO: Duration = Duration::from_secs(30 * 60);
 /// Ostrzeżenie przy czarnym obrazie (pasek w oknie i dymek)
-const UWAGA_CZARNY_OBRAZ: &str = "Od 10 s Clipeon nagrywa sam czarny obraz. Jeśli na ekranie coś widać, Windows nie oddaje obrazu — za chwilę Clipeon uruchomi nagrywanie od nowa, a potem spróbuje innej metody. Klipy z tego czasu mogą być czarne.";
+const UWAGA_CZARNY_OBRAZ: &str = "Od 10 s nagrywa się czarny obraz. Zaraz restart.";
 /// Czarny obraz (drogi przez RAM). W grach czarny ekran bywa prawdziwy (ładowanie, przerywnik), więc
 /// po CZARNY_OBRAZ_PO tylko ostrzeżenie (dymek z dźwiękiem, żółty pasek), po CZARNY_RESTART_PO restart
 /// przechwytywania, a gdy nowa sesja też da CZARNY_OBRAZ_PO czerni — druga droga przez RAM.
@@ -1339,7 +1339,7 @@ impl Rdzen {
                                 w.bledy.insert("nagrywanie", format!("Nie nagrywa: {powod} — ponawiam…"));
                             } else {
                                 w.wznawianie = Some(if brak_pamieci {
-                                    "za mało pamięci w komputerze — czekam, aż się zwolni".to_string()
+                                    "Out of RAM".to_string()
                                 } else if chwilowy {
                                     "ekran chwilowo niedostępny (np. okno UAC albo ekran blokady)".to_string()
                                 } else {

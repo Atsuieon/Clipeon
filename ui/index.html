@@ -34,7 +34,7 @@
         <!-- Co nagrywać: grę (pełna płynność) albo pulpit (osobny ekran i ustawienia) -->
         <div class="tryb" id="tryb" role="radiogroup" aria-label="Co nagrywać">
           <button type="button" class="segment" data-tryb="gra" role="radio" title="Nagrywanie gry: ustawienia z karty „Ekran gry”">Gra</button>
-          <button type="button" class="segment" data-tryb="pulpit" role="radio" title="Nagrywanie pulpitu: osobny ekran, mniej klatek i mniejsze pliki">Pulpit</button>
+          <button type="button" class="segment" data-tryb="pulpit" role="radio" title="Nagrywanie pulpitu">Pulpit</button>
         </div>
         <div class="wybor">
           <button type="button" class="przycisk drugorzedny" id="wybor" aria-haspopup="listbox" aria-expanded="false"></button>
@@ -42,7 +42,7 @@
         </div>
         <div class="status" id="status" title="">
           <span class="kropka" id="kropka"></span><span id="status-tekst">Łączenie…</span>
-          <span class="status-mik" id="status-mik" title="Mikrofon nie jest nagrywany — włączysz go w Ustawieniach → Dźwięk" hidden></span>
+          <span class="status-mik" id="status-mik" title="Mikrofon wyłączony" hidden></span>
         </div>
         <button class="przycisk drugorzedny film" id="film" aria-pressed="false"></button>
         <button class="przycisk drugorzedny" id="pauza"></button>
@@ -59,7 +59,7 @@
       </div>
       <button class="przycisk drugorzedny" id="baner-ponow">Spróbuj ponownie</button>
       <button class="przycisk drugorzedny" id="baner-log">Pokaż dziennik</button>
-      <button class="przycisk drugorzedny" id="baner-diagnostyka" title="Kopiuje opis sprzętu, ustawień i ostatnich zdarzeń — wklej go do zgłoszenia błędu">Kopiuj diagnostykę</button>
+      <button class="przycisk drugorzedny" id="baner-diagnostyka" title="Kopiuje dane do zgłoszenia błędu">Kopiuj diagnostykę</button>
     </div>
 
     <main>
@@ -134,7 +134,7 @@
             <h1>Ustawienia</h1>
           </div>
           <!-- Widok, nie ustawienie nagrywania: działa od razu, bez „Zapisz zmiany”, dlatego leży poza formularzem -->
-          <div class="dla-nerdow" title="Pokazuje opisy, liczby klatek i Mb/s oraz ustawienia zaawansowane">
+          <div class="dla-nerdow" title="Liczby i ustawienia zaawansowane">
             <label for="dla-nerdow">Dla nerdów</label>
             <label class="przelacznik"><input type="checkbox" id="dla-nerdow"><span class="suwak"></span></label>
           </div>
@@ -145,7 +145,7 @@
                klatki gry, myśląc, że zmieniają pulpit. -->
           <section class="grupa jakosc-grupa">
             <h2>Jakość nagrywania</h2>
-            <p class="pomoc wstep-jakosci tylko-nerd">„Gra” i „Pulpit” to przełącznik u góry okna. Każdy tryb ma własne klatki i jakość — zmieniasz tylko kartę, w której klikasz.</p>
+            <p class="pomoc wstep-jakosci tylko-nerd">Gra i Pulpit mają osobną jakość.</p>
             <div class="jakosci">
               <div class="karta jakosc" id="jakosc-gra" data-tryb-karty="gra">
                 <div class="jakosc-naglowek">
@@ -164,7 +164,7 @@
                 <p class="pomoc uwaga" id="hz-gry"></p>
                 <label class="pole-ekranu wybor-ekranu">Ekran gry<select id="monitor" aria-label="Ekran gry"></select></label>
                 <p class="pomoc tylko-nerd" id="monitor-uwaga"></p>
-                <p class="pomoc tylko-nerd">Dotyczy ekranu 1080p — przy 1440p i 4K Clipeon sam podnosi Mb/s.</p>
+                <p class="pomoc tylko-nerd">Dla 1080p. Przy 1440p i 4K więcej.</p>
               </div>
 
               <div class="karta jakosc" id="jakosc-pulpit" data-tryb-karty="pulpit">
@@ -199,7 +199,7 @@
                 <div class="segmenty presety" id="presety-filmu" aria-label="Rozmiar filmów"></div>
                 <select id="format-filmu" aria-label="Rozmiar filmów" hidden></select>
                 <p class="pomoc tylko-nerd" id="format-filmu-uwaga"></p>
-                <p class="pomoc tylko-nerd">Po nagraniu Clipeon w tle zapisuje film od nowa w mniejszym formacie. Do tego czasu film jest w bibliotece w pełnej jakości.</p>
+                <p class="pomoc tylko-nerd">Po nagraniu film zmniejsza się w tle.</p>
               </div>
             </div>
           </section>
@@ -223,7 +223,7 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="tylko-gra">Nagrywaj tylko grę</label>
-                    <p class="pomoc">Po Alt+Tab obraz zatrzymuje się na ostatniej klatce gry, więc Discord ani przeglądarka nie trafią do klipu. Dźwięk nagrywa się dalej.</p>
+                    <p class="pomoc">Po Alt+Tab obraz stoi na ostatniej klatce gry.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="tylko-gra"><span class="suwak"></span></label></div>
                 </div>
@@ -237,14 +237,14 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="dzwiek">Dźwięk z gry i komputera</label>
-                    <p class="pomoc">Zapisuje się osobno od głosu, więc w edytorze ściszysz jedno albo drugie.</p>
+                    <p class="pomoc">Osobna ścieżka.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="dzwiek"><span class="suwak"></span></label></div>
                 </div>
                 <div class="ust">
                   <div class="opis">
                     <label for="dzwiek-osobno">Gra osobno od Discorda</label>
-                    <p class="pomoc">Dwie ścieżki: sama gra oraz Discord i reszta komputera. W edytorze wyciszysz Discorda, a grę zostawisz.</p>
+                    <p class="pomoc">Gra i Discord na osobnych ścieżkach.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="dzwiek-osobno"><span class="suwak"></span></label></div>
                 </div>
@@ -269,14 +269,14 @@
                 <div class="ust">
                   <div class="opis">
                     <span>Zapisz klip</span>
-                    <p class="pomoc">Kliknij i wciśnij nową kombinację (Esc anuluje). W tym czasie skróty Clipeona są wyłączone.</p>
+                    <p class="pomoc">Wciśnij nowy skrót (Esc anuluje).</p>
                   </div>
                   <div class="pole"><button type="button" class="pole-skrotu" id="skrot" data-skrot></button></div>
                 </div>
                 <div class="ust">
                   <div class="opis">
                     <span>Nagraj film</span>
-                    <p class="pomoc">Zaczyna i kończy długie nagrywanie. Filmy znajdziesz w zakładce Filmy. Delete albo Backspace usuwa skrót.</p>
+                    <p class="pomoc">Start i stop filmu. Delete usuwa skrót.</p>
                     <p class="pomoc uwaga" id="skrot-filmu-uwaga" hidden></p>
                   </div>
                   <div class="pole"><button type="button" class="pole-skrotu" id="skrot-filmu" data-skrot data-pusty="Bez skrótu"></button></div>
@@ -284,7 +284,7 @@
                 <div class="ust">
                   <div class="opis">
                     <span>Znacznik w filmie</span>
-                    <p class="pomoc">W trakcie filmu zaznacza ważną chwilę. W edytorze kliknij kreskę znacznika na osi czasu albo naciśnij [ lub ], żeby do niej skoczyć.</p>
+                    <p class="pomoc">Znacznik w filmie. W edytorze: [ i ].</p>
                     <p class="pomoc uwaga" id="skrot-znacznika-uwaga" hidden></p>
                   </div>
                   <div class="pole"><button type="button" class="pole-skrotu" id="skrot-znacznika" data-skrot data-pusty="Bez skrótu"></button></div>
@@ -292,9 +292,9 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="glos">Zapisz klip głosem <span class="znaczek-beka">eksperyment</span></label>
-                    <p class="beka-ostrzezenie tylko-prosty">Bardzo wadliwe — to bardziej żart niż prawdziwa funkcja.</p>
-                    <p class="pomoc beka-ostrzezenie">Troll opcja (most likely will explode or something). Jest dla beki i nie działa poprawnie: potrafi zapisać klip, gdy nic nie mówisz, albo nie zareagować na frazę.</p>
-                    <p class="pomoc">Powiedz swoją frazę, np. „record video”, a Clipeon zapisze klip. Uczy się Twojego głosu na tym komputerze — bez internetu i bez konta.</p>
+                    <p class="beka-ostrzezenie tylko-prosty">Wadliwe.</p>
+                    <p class="pomoc beka-ostrzezenie">Troll opcja (most likely will explode or something).</p>
+                    <p class="pomoc">Powiedz frazę, np. „record video”, i jest klip.</p>
                     <p class="pomoc uwaga" id="glos-uwaga" hidden></p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="glos"><span class="suwak"></span></label></div>
@@ -312,7 +312,7 @@
                 <div class="ust tylko-nerd">
                   <div class="opis">
                     <label for="glos-czulosc">Czułość komendy głosowej</label>
-                    <p class="pomoc">Gdy klip zapisuje się sam, choć nic nie mówisz — mniej. Gdy Clipeon nie reaguje na frazę — więcej.</p>
+                    <p class="pomoc">Klipy same z siebie: mniej. Brak reakcji: więcej.</p>
                   </div>
                   <div class="pole">
                     <select id="glos-czulosc">
@@ -333,14 +333,14 @@
                   <div class="opis">
                     <span>Gdzie zapisywać klipy</span>
                     <p class="pomoc sciezka" id="folder"></p>
-                    <p class="pomoc">Nowe klipy trafiają do podfolderów z miesiącem, np. 2026-11.</p>
+                    <p class="pomoc">Podfoldery z miesiącem, np. 2026-11.</p>
                   </div>
                   <div class="pole"><button type="button" class="przycisk drugorzedny" id="zmien-folder">Zmień folder…</button></div>
                 </div>
                 <div class="ust">
                   <div class="opis">
                     <label for="dzwiek-zapisu">Dźwięk po zapisaniu</label>
-                    <p class="pomoc">Żebyś wiedział, że się udało, bez wychodzenia z gry.</p>
+                    <p class="pomoc">Bez wychodzenia z gry.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="dzwiek-zapisu"><span class="suwak"></span></label></div>
                 </div>
@@ -351,7 +351,7 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="sprz-dni-wl">Usuwaj klipy starsze niż</label>
-                    <p class="pomoc">Stare klipy idą do Kosza, więc da się je przywrócić.</p>
+                    <p class="pomoc">Stare klipy idą do Kosza.</p>
                   </div>
                   <div class="pole">
                     <label class="przelacznik"><input type="checkbox" id="sprz-dni-wl"><span class="suwak"></span></label>
@@ -389,7 +389,7 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="autostart">Uruchamiaj razem z Windows</label>
-                    <p class="pomoc">Clipeon działa w tle jako ikona na pasku zadań, obok zegara.</p>
+                    <p class="pomoc">Clipeon działa w tle przy zegarze.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="autostart"><span class="suwak"></span></label></div>
                 </div>
@@ -403,21 +403,21 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="aktualizacje">Sprawdzaj, czy jest nowa wersja</label>
-                    <p class="pomoc">Raz dziennie pytamy GitHuba. To jedyne połączenie z internetem — klipy nigdy nie opuszczają komputera.</p>
+                    <p class="pomoc">Raz dziennie pyta GitHuba. Klipy zostają u Ciebie.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="aktualizacje"><span class="suwak"></span></label></div>
                 </div>
                 <div class="ust">
                   <div class="opis">
                     <label for="animowane-tlo">Animowane tło</label>
-                    <p class="pomoc">Znaki w tle okna i smuga, którą zostawia ruch myszki. Działa tylko, gdy okno Clipeona jest otwarte i aktywne.</p>
+                    <p class="pomoc">Znaki w tle i smuga za myszką.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="animowane-tlo"><span class="suwak"></span></label></div>
                 </div>
                 <div class="ust">
                   <div class="opis">
                     <label for="kolorowy-napis">Napis „Clipeon” z cząsteczek</label>
-                    <p class="pomoc">Napis w rogu okna złożony z kropek: zlatują się przy otwarciu okna, odsuwają przed kursorem i rozpryskują po kliknięciu. Po wyłączeniu napis jest zwykły.</p>
+                    <p class="pomoc">Napis z kropek w rogu okna.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="kolorowy-napis"><span class="suwak"></span></label></div>
                 </div>
@@ -443,7 +443,7 @@
                 <div class="ust ust-pod">
                   <div class="opis">
                     <label for="metoda">Sposób przechwytywania obrazu</label>
-                    <p class="pomoc">Zostaw „Automatycznie”, chyba że nagrania się zacinają albo są czarne.</p>
+                    <p class="pomoc">Zostaw „Automatycznie”.</p>
                     <p class="pomoc" id="metoda-teraz"></p>
                   </div>
                   <div class="pole">
@@ -459,14 +459,14 @@
                 <div class="ust">
                   <div class="opis">
                     <label for="podpis-w-pliku">Podpis Clipeona w pliku</label>
-                    <p class="pomoc">Dopisuje do klipu „Clipped with Clipeon” (widać to we właściwościach pliku). Wyłącz, jeśli nie chcesz.</p>
+                    <p class="pomoc">„Clipped with Clipeon” we właściwościach pliku.</p>
                   </div>
                   <div class="pole"><label class="przelacznik"><input type="checkbox" id="podpis-w-pliku"><span class="suwak"></span></label></div>
                 </div>
                 <div class="ust ust-pod">
                   <div class="opis">
                     <span>Zgłaszanie problemów</span>
-                    <p class="pomoc">Kopiuje opis sprzętu, ustawień i ostatnich zdarzeń. Nic nie jest wysyłane automatycznie.</p>
+                    <p class="pomoc">Kopiuje dane do zgłoszenia błędu.</p>
                   </div>
                   <div class="pole">
                     <button type="button" class="przycisk drugorzedny" id="kopiuj-diagnostyke">Kopiuj diagnostykę</button>
@@ -479,7 +479,7 @@
         </form>
         <p class="o-programie">Clipeon <span id="wersja"></span> · by <a href="#" id="autor">Atsuieon</a></p>
         <p class="wsparcie">
-          <a href="#" id="wesprzyj" title="Clipeon jest darmowy i taki zostanie. Jeśli chcesz pomóc, postaw kawę na Ko-fi (otworzy się w przeglądarce).">
+          <a href="#" id="wesprzyj" title="Clipeon jest darmowy. Postaw kawę na Ko-fi.">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h12v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V8Z"/><path d="M16 9.5h1.5a2.5 2.5 0 0 1 0 5H16"/><path d="M8 3.5c0 1 1 1 1 2M12 3.5c0 1 1 1 1 2"/></svg>
             <span>Keep Clipeon free · Ko-fi</span>
           </a>
@@ -499,7 +499,7 @@
   <div class="nakladka pytanie" id="pytanie-zmiany" hidden>
     <div class="karta okienko" role="alertdialog" aria-modal="true" aria-labelledby="pytanie-tytul" aria-describedby="pytanie-opis">
       <h2 id="pytanie-tytul">Zapisać zmiany?</h2>
-      <p class="pomoc" id="pytanie-opis">Te ustawienia są zmienione, ale jeszcze niezapisane. Bez zapisu Clipeon nagrywa dalej po staremu.</p>
+      <p class="pomoc" id="pytanie-opis">Niezapisane zmiany.</p>
       <ul class="pytanie-lista" id="pytanie-lista"></ul>
       <div class="pytanie-przyciski">
         <button type="button" class="przycisk drugorzedny" id="pytanie-wroc">Wróć do ustawień</button>
@@ -535,7 +535,7 @@
             <div class="pomoc" id="odtw-opis"></div>
           </div>
           <div class="naglowek-akcje">
-            <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Przywraca cały klip, głośność 100%, bez kadru, ściszeń i rozmyć, MP4 bez zmiany rozmiaru"></button>
+            <button type="button" class="przycisk drugorzedny" id="cofnij-edycje" title="Cofa wszystkie zmiany"></button>
             <button type="button" class="przycisk ikonowy gwiazdka-edytora" id="odtw-ulubiony" aria-pressed="false"></button>
             <button class="przycisk ikonowy" id="odtw-kopiuj"></button>
             <button class="przycisk ikonowy" id="odtw-folder"></button>
@@ -548,7 +548,7 @@
           </div>
         </div>
         <div class="scena" id="scena">
-          <video id="wideo" title="Kliknij: odtwórz / pauza · Przeciągnij: wrzuć plik do Discorda, Eksploratora lub przeglądarki"></video>
+          <video id="wideo" title="Klik: odtwórz / pauza · Przeciągnij: wrzuć plik"></video>
           <!-- Rozmycia: miękko rozmyte prostokąty nad obrazem (ramkę z uchwytami ma wybrany) -->
           <div class="rozmycia-warstwa" id="rozmycia-warstwa" hidden></div>
           <!-- Kadrowanie: ramka nad obrazem (przeciągnij środek, żeby przesunąć; uchwyty zmieniają rozmiar) -->
@@ -629,7 +629,7 @@
           <section class="sekcja-panelu" id="sekcja-wyciszen" hidden>
             <h4>Ściszone fragmenty</h4>
             <div class="lista-panelu" id="lista-wyciszen"></div>
-            <p class="pomoc">Przeciągnij brzeg żółtego pola, żeby zmienić czas. Kliknij pole, żeby zmienić głośność. Prawy przycisk: usuń.</p>
+            <p class="pomoc">Brzeg: czas. Klik: głośność. Prawy: usuń.</p>
           </section>
           <section class="sekcja-panelu" id="sekcja-rozmyc" hidden>
             <h4>Rozmycia</h4>
@@ -660,8 +660,8 @@
             </div>
           </section>
           <section class="sekcja-panelu opcje-panelu" id="opcje-rozwijane">
-            <label class="przelacznik" id="dokladnie-wiersz" title="Bez tego cięcie jest natychmiastowe, ale zaczyna się od najbliższej klatki kluczowej (do 1 s wcześniej)"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
-            <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: nowa wersja zastępuje oryginał, a oryginał trafia do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
+            <label class="przelacznik" id="dokladnie-wiersz" title="Wyłączone: szybciej, start do 1 s wcześniej"><input type="checkbox" id="dokladnie" checked><span class="suwak"></span>Dokładne cięcie</label>
+            <label class="przelacznik" id="zachowaj-wiersz" title="Wyłączone: oryginał idzie do Kosza"><input type="checkbox" id="zachowaj"><span class="suwak"></span>Zachowaj oryginał</label>
           </section>
         </div>
         <div class="eksport">

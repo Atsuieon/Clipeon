@@ -22,7 +22,7 @@ pub fn kopiuj_plik(plik: &Path) -> Result<(), String> {
         }
         std::thread::sleep(std::time::Duration::from_millis(20 * (proba + 1)));
     }
-    Err("Schowek jest zajęty przez inny program — spróbuj jeszcze raz".into())
+    Err("Schowek zajęty, spróbuj jeszcze raz".into())
 }
 
 /// Ścieżka w UTF-16 zakończona dwoma zerami (lista plików z jednym plikiem).

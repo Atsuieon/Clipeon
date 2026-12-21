@@ -275,7 +275,7 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
                 crate::dzwiek::zagraj();
             }
             let mut opis = if cfg.skrot_filmu.is_empty() {
-                t("Zakończysz go w oknie Clipeona albo w menu przy zegarze")
+                t("Stop w oknie albo przy zegarze")
             } else {
                 wybierz(format!("{} kończy nagrywanie", cfg.skrot_filmu), format!("{} ends the recording", cfg.skrot_filmu))
             };

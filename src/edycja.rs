@@ -287,7 +287,7 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, podpis: boo
         return Err("Zaznaczony fragment jest za krótki (minimum 0,5 s)".into());
     }
     if !z.przyciete && z.rozmiar_mb.is_none() && z.glosnosci.is_empty() && z.kadr.is_none() && !z.animacja() && z.wyciszenia.is_empty() && z.rozmycia.is_empty() {
-        return Err("Nic do zrobienia — przytnij klip, wybierz rozmiar albo zmień głośność".into());
+        return Err("Brak zmian".into());
     }
     if !matches!(z.format.as_str(), "" | "mp4" | "gif" | "webp") {
         return Err(format!("Nieznany format „{}”", z.format));
@@ -409,7 +409,7 @@ fn eksportuj_plik(zrodlo: &Path, z: &Zlecenie, nazwa_enkodera: &str, podpis: boo
         let odsuniety = zrodlo.with_extension("mp4.oryginal");
         if let Err(e) = std::fs::rename(zrodlo, &odsuniety) {
             let _ = std::fs::remove_file(&tymczasowy);
-            return Err(format!("Nie udało się zastąpić oryginału (plik jest otwarty w innym programie?): {e}"));
+            return Err(format!("Nie udało się zastąpić oryginału: {e}"));
         }
         if let Err(e) = std::fs::rename(&tymczasowy, zrodlo) {
             let _ = std::fs::rename(&odsuniety, zrodlo);

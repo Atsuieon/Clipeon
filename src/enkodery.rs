@@ -50,7 +50,7 @@ pub const KANDYDACI: &[Enkoder] = &[
         kodek: Kodek::H264,
         ffmpeg: "h264_mf",
     },
-    e("h264_mf", "H.264 — procesor (wolniejsze, gdy karta nie działa)", Kodek::H264),
+    e("h264_mf", "H.264 — procesor", Kodek::H264),
     // Gdy Windows nie ma Media Foundation (wydania „N” bez Media Feature Pack)
     e("libopenh264", "H.264 — procesor, OpenH264 (gdy Windows nie ma kodeków)", Kodek::H264),
     e("libx264", "H.264 — procesor, x264", Kodek::H264),
@@ -508,12 +508,12 @@ pub fn do_nagrywania(wybrany: &str, w: u32, h: u32) -> Wybor {
         return Wybor { nazwa: n, w, h };
     }
     if let Some(n) = najlepszy_przy(Kodek::Hevc, p) {
-        ostrzez(format!("Ekran {w}×{h} jest za duży dla H.264 na tej karcie — Clipeon nagrywa go w HEVC."));
+        ostrzez(format!("Ekran {w}×{h} za duży dla H.264 — nagrywam w HEVC."));
         return Wybor { nazwa: n, w, h };
     }
     if let Some((mw, mh)) = zmniejszony(w, h)
         && let Some(n) = najlepszy_przy(Kodek::H264, Proba::zwykla(mw, mh)) {
-            ostrzez(format!("Ekran {w}×{h} jest za duży dla enkodera — Clipeon nagrywa go zmniejszony do {mw}×{mh}."));
+            ostrzez(format!("Ekran {w}×{h} za duży — nagrywam w {mw}×{mh}."));
             return Wybor { nazwa: n, w: mw, h: mh };
         }
     Wybor { nazwa: ZAPASOWY, w, h }
