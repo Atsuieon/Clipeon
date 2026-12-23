@@ -312,6 +312,12 @@ pub fn uruchom(
                             koder = None;
                         }
                         PROBA_PRZELACZENIA_CO
+                    } else if crate::system::zamykanie_systemu() {
+                        // Windows zamyka ffmpeg przy wyłączaniu komputera — to nie błąd nagrywania
+                        if koder.take().is_some() {
+                            crate::dziennik::info(&format!("Dźwięk ({}): Windows się zamyka", zrodlo.nazwa()));
+                        }
+                        Duration::from_secs(1)
                     } else {
                         // Rdzeń zapisuje błąd w dzienniku (raz, dopóki opis się nie zmieni)
                         koder = None;

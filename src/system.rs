@@ -62,6 +62,18 @@ pub fn domyslny_folder_klipow() -> std::path::PathBuf {
     if cfg!(windows) { profil.join("Videos").join("Clipeon") } else { profil.join("Movies").join("Clipeon") }
 }
 
+/// Windows się zamyka albo wylogowuje: zamyka wtedy procesy ffmpeg, a ich „błędy” to nie awaria.
+#[cfg(windows)]
+pub fn zamykanie_systemu() -> bool {
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+    unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+}
+
+#[cfg(not(windows))]
+pub fn zamykanie_systemu() -> bool {
+    false
+}
+
 /// Język systemu na pierwsze uruchomienie: "pl" albo "en".
 #[cfg(windows)]
 pub fn jezyk() -> &'static str {
