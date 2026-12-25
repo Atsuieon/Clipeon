@@ -1,11 +1,12 @@
-// Dymek w prawym górnym rogu monitora z grą: natywne okno warstwowe (UpdateLayeredWindow) rysowane
-// w pamięci. Po zapisie klipu pokazuje kadr z niego, jego długość i nazwę gry; pozostałe dymki
-// (błędy, alarm, aktualizacja) to tytuł z opisem i kropką stanu. Wygląd liczy rysunek_dymka.rs. Bez WebView — lekkie i niezawodne nad grą:
-// zawsze na wierzchu, bez aktywacji (gra nie traci fokusu), przezroczyste dla myszy (poza dymkami
-// z akcją po kliknięciu: „Klip zapisany” otwiera klip, alarm i aktualizacja — okno),
-// pomijane przez menedżery okien kafelkowych (styl okna-narzędzia).
-pub use crate::rysunek_dymka::{Kadr, Wybor, czas, rozmiar_kadru};
-use crate::rysunek_dymka::{Prostokat, Uklad, rysuj, rysuj_pasek};
+// Dymek u góry na środku monitora z grą: natywne okno warstwowe (UpdateLayeredWindow) rysowane
+// w pamięci. Jeden niski rząd: po zapisie klipu kadr z niego, ptaszek, „Klip zapisany” i długość;
+// pozostałe dymki (błędy, ostrzeżenia, aktualizacja) to znak stanu, tytuł i krótki opis. Czas do
+// zniknięcia pokazuje tło w kolorze stanu, które kurczy się w lewo. Wygląd liczy rysunek_dymka.rs.
+// Bez WebView — lekkie i niezawodne nad grą: zawsze na wierzchu, bez aktywacji (gra nie traci
+// fokusu), przezroczyste dla myszy (poza dymkami z akcją po kliknięciu: „Klip zapisany” otwiera klip,
+// alarm i aktualizacja — okno), pomijane przez menedżery okien kafelkowych (styl okna-narzędzia).
+pub use crate::rysunek_dymka::{Kadr, Wybor, Znak, czas, rozmiar_kadru};
+use crate::rysunek_dymka::{Prostokat, Tresc, Uklad, rysuj, sklej};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
@@ -68,8 +69,9 @@ fn kroj(dc: HDC) -> windows::core::PCWSTR {
     if jest { w!("Segoe UI Variable Text") } else { w!("Segoe UI") }
 }
 
-/// Prawy górny róg monitora (piksele fizyczne) i skala DPI.
+/// Lewa i prawa krawędź oraz góra monitora (piksele fizyczne) i skala DPI.
 pub struct Miejsce {
+    pub lewa: i32,
     pub prawa: i32,
     pub gora: i32,
     pub skala: f32,
@@ -96,26 +98,27 @@ fn szeroki(t: &str) -> Vec<u16> {
 }
 
 /// Pokazuje dymek (blokuje bieżący wątek do jego zniknięcia — wywoływać z osobnego wątku).
-/// `trwale` = wisi, dopóki nie zastąpi go inny dymek, `ukryj()` albo kliknięcie;
-/// `klik` = co zrobić po kliknięciu (wtedy dymek przyjmuje kliknięcia zamiast przepuszczać je do gry);
-/// `kadr` = obrazek z zapisanego klipu po lewej stronie (o rozmiarze `rozmiar_kadru(miejsce.skala)`).
+/// `opis` stoi za kreską obok tytułu (przy klipie — długość); `trwale` = wisi, dopóki nie zastąpi go
+/// inny dymek, `ukryj()` albo kliknięcie; `klik` = co zrobić po kliknięciu (wtedy dymek przyjmuje
+/// kliknięcia zamiast przepuszczać je do gry); `kadr` = obrazek z zapisanego klipu po lewej stronie
+/// (o rozmiarze `rozmiar_kadru(miejsce.skala)`).
 pub fn pokaz(
     miejsce: Miejsce,
     tytul: &str,
     opis: &str,
-    blad: bool,
+    znak: Znak,
     trwale: bool,
     klik: Option<Box<dyn FnOnce() + Send>>,
     kadr: Option<Kadr>,
 ) {
     let klik = klik.map(|k| Box::new(move |_: Wybor| k()) as Box<dyn FnOnce(Wybor) + Send>);
-    pokaz_wewn(miejsce, tytul, opis, blad, if trwale { f32::INFINITY } else { 2.0 }, klik, kadr, None);
+    pokaz_wewn(miejsce, tytul, opis, znak, if trwale { f32::INFINITY } else { 2.0 }, klik, kadr, None);
 }
 
 /// Dymek z białym przyciskiem (np. „Aktualizuj”) i „×”: wisi `sekundy` albo do kliknięcia.
 /// `klik` dostaje to, co kliknięto (przycisk, „×” albo resztę dymka); gdy dymek zniknie sam, nie jest wołany.
 pub fn pokaz_z_przyciskiem(miejsce: Miejsce, tytul: &str, opis: &str, przycisk: &str, sekundy: f32, klik: Box<dyn FnOnce(Wybor) + Send>) {
-    pokaz_wewn(miejsce, tytul, opis, false, sekundy, Some(klik), None, Some(przycisk));
+    pokaz_wewn(miejsce, tytul, opis, Znak::Nowosc, sekundy, Some(klik), None, Some(przycisk));
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -123,7 +126,7 @@ fn pokaz_wewn(
     miejsce: Miejsce,
     tytul: &str,
     opis: &str,
-    blad: bool,
+    znak: Znak,
     postoj: f32,
     klik: Option<Box<dyn FnOnce(Wybor) + Send>>,
     kadr: Option<Kadr>,
@@ -132,13 +135,46 @@ fn pokaz_wewn(
     let numer = NUMER.fetch_add(1, Ordering::SeqCst) + 1;
     let s = miejsce.skala;
     let px = |v: f32| (v * s).round() as i32;
-    let mut uklad = if przycisk.is_some() { Uklad::z_przyciskiem(s) } else { Uklad::nowy(s, kadr.is_some(), !opis.is_empty()) };
-    let (szer, wys) = (uklad.szer, uklad.wys);
-    let akcent = if blad { crate::ikona::CZERWONY } else { crate::ikona::ZIELONY };
-    let x_cel = miejsce.prawa - szer - px(14.0);
-    let y = miejsce.gora + px(14.0);
 
     unsafe {
+        // Najpierw czcionki i szerokości napisów — od nich zależy szerokość dymka
+        let ekran = GetDC(None);
+        let dc = CreateCompatibleDC(Some(ekran));
+        SetBkMode(dc, TRANSPARENT);
+        let nazwa_kroju = kroj(dc);
+        let czcionka = |rozmiar: f32, waga: i32| {
+            CreateFontW(
+                -px(rozmiar), 0, 0, 0, waga, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+                ANTIALIASED_QUALITY, 0, nazwa_kroju,
+            )
+        };
+        let (f_tytul, f_opis, f_przycisk) = (czcionka(14.0, 600), czcionka(13.0, 400), czcionka(12.5, 600));
+        let szerokosc = |f: windows::Win32::Graphics::Gdi::HFONT, t: &str| {
+            if t.is_empty() {
+                return 0.0;
+            }
+            SelectObject(dc, HGDIOBJ(f.0));
+            let mut rozmiar = SIZE::default();
+            if GetTextExtentPoint32W(dc, &szeroki(t), &mut rozmiar).as_bool() { rozmiar.cx as f32 } else { 0.0 }
+        };
+        let monitor = (miejsce.prawa - miejsce.lewa) as f32;
+        let tresc = Tresc {
+            kadr: kadr.is_some(),
+            tytul: szerokosc(f_tytul, tytul),
+            opis: szerokosc(f_opis, opis),
+            przycisk: przycisk.map(|p| szerokosc(f_przycisk, p)),
+            najszerszy: (560.0 * s).min(monitor - 32.0 * s),
+        };
+        let uklad = Uklad::nowy(s, &tresc);
+        let (szer, wys) = (uklad.szer, uklad.wys);
+        let x = (miejsce.lewa + miejsce.prawa) / 2 - szer / 2;
+        let y_cel = miejsce.gora + px(16.0);
+        let usun_czcionki = || {
+            let _ = DeleteObject(HGDIOBJ(f_tytul.0));
+            let _ = DeleteObject(HGDIOBJ(f_opis.0));
+            let _ = DeleteObject(HGDIOBJ(f_przycisk.0));
+        };
+
         let instancja = GetModuleHandleW(None).unwrap_or_default();
         let klasa = w!("ClipeonPowiadomienie");
         let wc = WNDCLASSW { lpfnWndProc: Some(procedura), hInstance: instancja.into(), lpszClassName: klasa, ..Default::default() };
@@ -149,8 +185,8 @@ fn pokaz_wewn(
             klasa,
             w!("Clipeon"),
             WS_POPUP,
-            x_cel,
-            y,
+            x,
+            y_cel,
             szer,
             wys,
             None,
@@ -158,6 +194,9 @@ fn pokaz_wewn(
             Some(instancja.into()),
             None,
         ) else {
+            usun_czcionki();
+            let _ = DeleteDC(dc);
+            ReleaseDC(None, ekran);
             return crate::dziennik::blad("Nie udało się utworzyć dymka");
         };
         // Dymek nie trafia do nagrania (tryb pulpitu, ddagrab i Windows.Graphics.Capture go pomijają);
@@ -165,8 +204,6 @@ fn pokaz_wewn(
         let _ = SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE);
 
         // Obraz dymka w pamięci (32 bit, od góry)
-        let ekran = GetDC(None);
-        let dc = CreateCompatibleDC(Some(ekran));
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -181,6 +218,7 @@ fn pokaz_wewn(
         };
         let mut bity: *mut std::ffi::c_void = std::ptr::null_mut();
         let Ok(bitmapa) = CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bity, None, 0) else {
+            usun_czcionki();
             let _ = DeleteDC(dc);
             ReleaseDC(None, ekran);
             let _ = DestroyWindow(hwnd);
@@ -190,65 +228,43 @@ fn pokaz_wewn(
         let piksele = std::slice::from_raw_parts_mut(bity as *mut u32, (szer * wys) as usize);
 
         // Tekst (GDI, wygładzanie w odcieniach szarości — ClearType nie pasuje do przezroczystości)
-        SetBkMode(dc, TRANSPARENT);
-        let nazwa_kroju = kroj(dc);
-        let czcionka = |rozmiar: f32, waga: i32| {
-            CreateFontW(
-                -px(rozmiar), 0, 0, 0, waga, 0, 0, 0, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                ANTIALIASED_QUALITY, 0, nazwa_kroju,
-            )
-        };
-        // Z kadrem tytuł jest krótki („Klip zapisany”), więc może być grubszy; długie tytuły zostają lekkie
-        let (f_tytul, f_opis, f_dlugosc) =
-            (czcionka(if kadr.is_some() { 14.5 } else { 15.0 }, if kadr.is_some() { 600 } else { 400 }), czcionka(12.5, 400), czcionka(11.0, 600));
-        let f_przycisk = czcionka(13.0, 600);
-        // Plakietka z długością klipu ma szerokość swojego napisu
-        let dlugosc = kadr.as_ref().map(|k| szeroki(&k.dlugosc)).filter(|d| !d.is_empty());
-        if let Some(d) = &dlugosc {
-            SelectObject(dc, HGDIOBJ(f_dlugosc.0));
-            let mut rozmiar = SIZE::default();
-            if GetTextExtentPoint32W(dc, d, &mut rozmiar).as_bool() {
-                uklad.plakietka(rozmiar.cx as f32);
-            }
-        }
-        let pokrycie = rysuj(piksele, &uklad, akcent, kadr.as_ref());
-
-        let tekst = |f, kolor: u32, tekst: &str, gdzie: Prostokat, wyrownanie| {
-            SelectObject(dc, HGDIOBJ(f));
+        let tekst = |f: windows::Win32::Graphics::Gdi::HFONT, kolor: u32, tekst: &str, gdzie: Prostokat, wyrownanie| {
+            SelectObject(dc, HGDIOBJ(f.0));
             SetTextColor(dc, COLORREF(kolor));
             let mut t = szeroki(tekst);
             let mut r = RECT {
                 left: gdzie.x as i32,
                 top: gdzie.y as i32,
-                right: (gdzie.x + gdzie.w) as i32,
+                right: (gdzie.x + gdzie.w).ceil() as i32,
                 bottom: (gdzie.y + gdzie.h) as i32,
             };
             DrawTextW(dc, &mut t, &mut r, wyrownanie | DT_SINGLELINE | DT_VCENTER | DT_END_ELLIPSIS | DT_NOPREFIX);
         };
-        tekst(f_tytul.0, 0x00ED_EDED, tytul, uklad.tytul, DT_LEFT);
-        if !opis.is_empty() {
-            tekst(f_opis.0, 0x009A_9A9A, opis, uklad.opis, DT_LEFT);
-        }
-        if let (Some(k), Some(p)) = (&kadr, uklad.plakietka) {
-            tekst(f_dlugosc.0, 0x00F2_F2F2, &k.dlugosc, p, DT_CENTER);
-        }
-        if let (Some(napis), Some(p)) = (przycisk, uklad.przycisk) {
-            tekst(f_przycisk.0, 0x0011_1111, napis, p, DT_CENTER);
-        }
+        // Klatka dymka z tłem czasu albo bez: rysunek, napisy, potem alfa z kształtu i kolory mnożone
+        // przez nią (premultiplied) — GDI zeruje kanał alfa tam, gdzie pisze
+        let mut klatka = |tlo_czasu: bool| {
+            let pokrycie = rysuj(piksele, &uklad, znak, kadr.as_ref(), tlo_czasu);
+            tekst(f_tytul, 0x00F3_F3F3, tytul, uklad.tytul, DT_LEFT);
+            if let Some(o) = uklad.opis {
+                tekst(f_opis, 0x0093_8E8E, opis, o, DT_LEFT);
+            }
+            if let (Some(napis), Some(p)) = (przycisk, uklad.przycisk) {
+                tekst(f_przycisk, 0x0011_1111, napis, p, DT_CENTER);
+            }
+            for (p, c) in piksele.iter_mut().zip(&pokrycie) {
+                let a = (c * 255.0) as u32;
+                let skaluj = |v: u32| v * a / 255;
+                let (r, g, b) = ((*p >> 16) & 0xff, (*p >> 8) & 0xff, *p & 0xff);
+                *p = (a << 24) | (skaluj(r) << 16) | (skaluj(g) << 8) | skaluj(b);
+            }
+            piksele.to_vec()
+        };
+        // Dymek z przyciskiem wisi długo i ma swój „×” — bez tła czasu; trwały ma tło na całej szerokości
+        let z_tlem = przycisk.is_none();
+        let bez_tla = klatka(false);
+        let tlo = if z_tlem { klatka(true) } else { bez_tla.clone() };
 
-        // GDI zeruje kanał alfa tam, gdzie pisze — ustawiamy go z kształtu i mnożymy kolory (premultiplied)
-        for (p, c) in piksele.iter_mut().zip(&pokrycie) {
-            let a = (c * 255.0) as u32;
-            let skaluj = |v: u32| v * a / 255;
-            let (r, g, b) = ((*p >> 16) & 0xff, (*p >> 8) & 0xff, *p & 0xff);
-            *p = (a << 24) | (skaluj(r) << 16) | (skaluj(g) << 8) | skaluj(b);
-        }
-
-        // Pasek czasu rysujemy co klatkę na czystej kopii jego wierszy
-        let wiersze_paska = (uklad.pasek().2 * szer) as usize..(uklad.pasek().3 * szer) as usize;
-        let pod_paskiem = piksele[wiersze_paska].to_vec();
-
-        // Animacja: wjazd z prawej z pojawieniem się, ~2 s postoju, płynne zniknięcie
+        // Animacja: zjazd z góry z pojawieniem się, ~2 s postoju, płynne zniknięcie w górę
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let start = Instant::now();
         let (wejscie, wyjscie) = (0.22f32, 0.3f32);
@@ -274,7 +290,7 @@ fn pokaz_wewn(
             // Kursor nad klikalnym dymkiem wstrzymuje odliczanie (zdąży się w niego kliknąć)
             if klik.is_some() && postoj.is_finite() && t >= wejscie && t < wejscie + postoj {
                 let mut k = POINT::default();
-                if GetCursorPos(&mut k).is_ok() && k.x >= x_cel && k.x < x_cel + szer && k.y >= y && k.y < y + wys {
+                if GetCursorPos(&mut k).is_ok() && k.x >= x && k.x < x + szer && k.y >= y_cel && k.y < y_cel + wys {
                     postoj = postoj.max(t - wejscie + 0.6);
                 }
             }
@@ -283,19 +299,19 @@ fn pokaz_wewn(
             }
             let (alfa, przesuniecie) = if t < wejscie {
                 let k = 1.0 - (1.0 - t / wejscie).powi(3);
-                (k, (1.0 - k) * 24.0)
+                (k, (1.0 - k) * -14.0)
             } else if t < wejscie + postoj {
                 (1.0, 0.0)
             } else {
                 let k = (t - wejscie - postoj) / wyjscie;
-                (1.0 - k, k * k * 12.0)
+                (1.0 - k, k * k * -10.0)
             };
-            // Dymek, który sam zniknie, pokazuje paskiem, ile mu zostało
-            if postoj.is_finite() {
-                let zostalo = 1.0 - ((t - wejscie) / postoj.max(0.01)).clamp(0.0, 1.0);
-                rysuj_pasek(piksele, &pod_paskiem, &uklad, akcent, zostalo);
+            // Ile czasu zostało: tło w kolorze stanu kurczy się w lewo (trwały dymek ma je całe)
+            if z_tlem {
+                let zostalo = if postoj.is_finite() { 1.0 - ((t - wejscie) / postoj.max(0.01)).clamp(0.0, 1.0) } else { 1.0 };
+                sklej(piksele, &bez_tla, &tlo, &uklad, znak, zostalo);
             }
-            let poz = POINT { x: x_cel + px(przesuniecie), y };
+            let poz = POINT { x, y: y_cel + px(przesuniecie) };
             let rozmiar = SIZE { cx: szer, cy: wys };
             let zrodlo = POINT { x: 0, y: 0 };
             let mieszanie = BLENDFUNCTION {
@@ -318,10 +334,7 @@ fn pokaz_wewn(
         let _ = DestroyWindow(hwnd);
         SelectObject(dc, stara);
         let _ = DeleteObject(HGDIOBJ(bitmapa.0));
-        let _ = DeleteObject(HGDIOBJ(f_tytul.0));
-        let _ = DeleteObject(HGDIOBJ(f_opis.0));
-        let _ = DeleteObject(HGDIOBJ(f_dlugosc.0));
-        let _ = DeleteObject(HGDIOBJ(f_przycisk.0));
+        usun_czcionki();
         let _ = DeleteDC(dc);
         ReleaseDC(None, ekran);
     }

@@ -1,5 +1,11 @@
 # Zmiany
 
+## 1.6.5
+
+- Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.
+- Czas do zniknięcia to zielone tło, które się kurczy.
+- Błąd = czerwony, ostrzeżenie = żółty.
+
 ## 1.6.3
 
 - Brak RAM nie wywala już Clipeona. Pokazuje „Out of RAM” i wraca sam.

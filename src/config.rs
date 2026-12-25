@@ -46,7 +46,7 @@ pub struct Config {
     pub ikona_ustawiona: bool,
     /// Dźwięk po zapisie klipu
     pub dzwiek_zapisu: bool,
-    /// Dymek w prawym górnym rogu ekranu po zapisie klipu
+    /// Dymek u góry na środku ekranu po zapisie klipu
     pub powiadomienie_zapisu: bool,
     /// Znak „Clipped with Clipeon <wersja>” w metadanych klipów i filmów (pole „Komentarze” we właściwościach pliku)
     pub podpis_w_pliku: bool,

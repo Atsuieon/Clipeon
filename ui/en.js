@@ -388,7 +388,6 @@ window.SLOWNIK_EN = {
   "film": "film",
   "Nagrywanie wstrzymane": "Recording paused",
   "Aktualizuj": "Update",
-  "Aktualizacja zajmie kilka sekund": "It only takes a few seconds",
   "Aktualizacja się nie udała": "The update failed",
   "Pobieranie aktualizacji…": "Downloading the update…",
   "Wybrana gra": "Selected game",

@@ -240,13 +240,13 @@ pub fn miniatura(klip: &Path) -> Result<Miniatura, String> {
     Ok(Miniatura { obraz, dlugosc, gra })
 }
 
-/// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji), długość
-/// klipu w sekundach i nazwa gry z metadanych. Najpierw ostatnia klatka kluczowa (są co sekundę, a
+/// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji) i długość
+/// klipu w sekundach. Najpierw ostatnia klatka kluczowa (są co sekundę, a
 /// końcówka klipu to chwila, dla której go zapisano; jedna klatka kluczowa dekoduje się od ręki), a gdy
 /// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. Zwykły priorytet
 /// (to ułamek sekundy pracy, a z niskim gra potrafiła go dusić przez sekundy) i najwyżej `limit`:
 /// na wolnym albo zajętym komputerze dymek nie może czekać w nieskończoność — wtedy jest bez kadru.
-pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64, String)> {
+pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64)> {
     let koniec = std::time::Instant::now() + limit;
     let filtr = format!("scale={szer}:{wys}:force_original_aspect_ratio=increase:flags=bilinear,crop={szer}:{wys},format=bgra");
     for poczatek in [&["-skip_frame", "nokey", "-sseof", "-2"][..], &["-ss", "0"][..]] {
@@ -258,7 +258,7 @@ pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) 
             .args(["-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn", "-vf", &filtr, "-f", "rawvideo", "-"]);
         let (bajty, opis) = uruchom_z_limitem(cmd, koniec)?;
         if let Some(piksele) = piksele_kadru(&bajty, szer, wys) {
-            return Some((piksele, dlugosc_z_opisu(&opis).unwrap_or(0.0), nazwa_gry_z_opisu(&opis).unwrap_or_default()));
+            return Some((piksele, dlugosc_z_opisu(&opis).unwrap_or(0.0)));
         }
     }
     None
