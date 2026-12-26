@@ -11,7 +11,7 @@
   <a href="https://github.com/Atsuieon/Clipeon/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Atsuieon/Clipeon?style=for-the-badge&label=version&labelColor=000000&color=1f1f1f"></a>
 </p>
 
-> [!WARNING]
+> [!NOTE]
 > ## Windows may say Clipeon is a virus. It isn't.
 > Clipeon has no code signing certificate yet (in progress), so SmartScreen shows **"Windows protected your PC"** for every new download.
 >
@@ -155,7 +155,7 @@ Obraz przechwytuje i koduje karta graficzna (AMD / NVIDIA / Intel). Do tego tryb
 edytor (przycinanie, kadrowanie, zmniejszanie pod Discorda, GIF / WebP), przeciąganie i kopiowanie klipów do innych programów
 oraz „Nagrywaj tylko grę”, które po Alt+Tab zatrzymuje obraz na ostatniej klatce gry. Windows 10 2004+ / 11.
 
-> [!WARNING]
+> [!NOTE]
 > **Windows może uznać Clipeona za wirusa — to nie wirus.** Program nie ma jeszcze certyfikatu podpisu (w trakcie), więc SmartScreen pokazuje **„System Windows ochronił ten komputer”**.
 > Kliknij **Więcej informacji → Uruchom mimo to**. [Skan VirusTotal](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78).
 
