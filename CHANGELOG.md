@@ -7,7 +7,7 @@
 - Błąd = czerwony, ostrzeżenie = żółty.
 - Dymki w oknie mają ten sam kształt.
 - Biblioteka: tło z napisów widać mocniej.
-- ShareX nie jest już brany za grę.
+- ShareX i ok. 150 innych programów (narzędzia, launchery, komunikatory) nie są już brane za grę.
 - Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
 - Wyłączanie Windows nie zapisuje już błędów dźwięku.
 
