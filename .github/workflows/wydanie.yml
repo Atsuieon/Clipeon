@@ -1,7 +1,7 @@
 # Wydanie: po wypchnięciu tagu v* (np. v1.0.0) budujemy instalator dla Windows z FFmpeg (LGPL)
 # i dołączamy go do Release razem z latest.json dla automatycznych aktualizacji.
-# Od 1.6.1 tylko Windows (decyzja brosky'ego 2026-12-12): wersja na Maca zostaje na 1.6.0. Kod Maca
-# i skrypt instalator/ffmpeg-mac.sh zostają w repozytorium; job „macos” jest w historii (wydanie 1.6.0).
+# Od 1.6.1 tylko Windows (decyzja brosky'ego 2026-12-12): wersja na Maca zostaje na 1.6.0.
+# Kod Maca usunięty w 1.6.4 (jest w historii gita, job „macos” w wydaniu 1.6.0).
 name: Wydanie
 
 on:

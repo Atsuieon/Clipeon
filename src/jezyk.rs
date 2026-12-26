@@ -34,7 +34,6 @@ pub fn systemowy() -> &'static str {
 }
 
 /// Polski, gdy podstawowy identyfikator języka Windows to 0x15.
-#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) fn kod_dla_windows(id: u16) -> &'static str {
     if id & 0x3ff == 0x15 { "pl" } else { "en" }
 }

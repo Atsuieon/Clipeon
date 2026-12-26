@@ -2,7 +2,6 @@
 // żeby było widać, ile kosztuje nagrywanie i czy zmiany coś dały.
 pub use system::{czas_cpu, czas_cpu_wlasny, pamiec_procesu, pamiec_systemu, zyje};
 
-#[cfg(windows)]
 mod system {
     use windows::Win32::Foundation::{CloseHandle, FILETIME, STILL_ACTIVE};
     use windows::Win32::System::Threading::{
@@ -71,63 +70,6 @@ mod system {
         let mut m = MEMORYSTATUSEX { dwLength: std::mem::size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
         unsafe { GlobalMemoryStatusEx(&mut m).ok()? };
         Some((m.ullAvailPhys, m.ullTotalPhys, m.ullAvailPageFile, m.ullTotalPageFile))
-    }
-}
-
-/// macOS: czas procesora z `ps` (bez dodatkowych bibliotek; pomiar jest raz na minutę), życie procesu z `kill -0`.
-#[cfg(not(windows))]
-mod system {
-    /// Czas procesora z `ps -o time=` („1:02.34” albo „1-02:03:04”) w jednostkach 100 ns.
-    fn czas_z_ps(tekst: &str) -> Option<u64> {
-        let t = tekst.trim();
-        let (dni, reszta) = match t.split_once('-') {
-            Some((d, r)) => (d.parse::<f64>().ok()?, r),
-            None => (0.0, t),
-        };
-        let mut sekundy = 0.0;
-        for czesc in reszta.split(':') {
-            sekundy = sekundy * 60.0 + czesc.parse::<f64>().ok()?;
-        }
-        Some(((dni * 86_400.0 + sekundy) * 10_000_000.0) as u64)
-    }
-
-    /// Łączny czas procesora (jednostki 100 ns) procesu o danym numerze; None = procesu już nie ma.
-    pub fn czas_cpu(pid: u32) -> Option<u64> {
-        let wynik = std::process::Command::new("ps").args(["-o", "time=", "-p", &pid.to_string()]).output().ok()?;
-        czas_z_ps(&String::from_utf8_lossy(&wynik.stdout))
-    }
-
-    /// Czas procesora bieżącego procesu (Clipeon).
-    pub fn czas_cpu_wlasny() -> u64 {
-        czas_cpu(std::process::id()).unwrap_or(0)
-    }
-
-    /// Czy proces jeszcze działa.
-    pub fn zyje(pid: u32) -> bool {
-        std::process::Command::new("kill")
-            .args(["-0", &pid.to_string()])
-            .stderr(std::process::Stdio::null())
-            .status()
-            .is_ok_and(|s| s.success())
-    }
-
-    /// Tylko Windows (macOS nie jest już rozwijany).
-    pub fn pamiec_procesu(_pid: Option<u32>) -> Option<u64> {
-        None
-    }
-
-    /// Tylko Windows (macOS nie jest już rozwijany).
-    pub fn pamiec_systemu() -> Option<(u64, u64, u64, u64)> {
-        None
-    }
-
-    #[cfg(test)]
-    #[test]
-    fn czas_z_ps_rozumie_formaty() {
-        assert_eq!(czas_z_ps("0:01.50"), Some(15_000_000));
-        assert_eq!(czas_z_ps(" 1:00:00 \n"), Some(36_000_000_000));
-        assert_eq!(czas_z_ps("1-00:00:00"), Some(864_000_000_000));
-        assert_eq!(czas_z_ps(""), None);
     }
 }
 

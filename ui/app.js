@@ -854,7 +854,6 @@ $("filtr-ulubione").addEventListener("click", () => {
 
 $("lupa").innerHTML = ikona("lupa");
 $("plakietka-usun").innerHTML = ikona("zamknij");
-$("skrot-szukania").textContent = /Mac/i.test(navigator.platform) ? "⌘ F" : "Ctrl F";
 let aktywnaGra = -1;
 
 function wybierzGre(nazwa) {
@@ -1078,7 +1077,7 @@ $("menu-daty").addEventListener("keydown", (e) => {
   zamknijMenuDaty();
   $("przycisk-daty").focus();
 });
-// Ctrl+F (na Macu ⌘F): szukanie w bibliotece
+// Ctrl+F: szukanie w bibliotece
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== "f") return;
   if ($("widok-klipy").hidden || !$("odtwarzacz").hidden || $("narzedzia").hidden) return;

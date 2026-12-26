@@ -126,7 +126,7 @@ pub fn zmniejsz(zrodlo: &[u8], (w, h): (u32, u32), (szer, wys): (u32, u32), wyni
 
 /// Piksele BGRA jako 0x00RRGGBB (format kadru dymka).
 pub fn piksele(bgra: &[u8]) -> Vec<u32> {
-    bgra.chunks_exact(4).map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect()
+    bgra.as_chunks::<4>().0.iter().map(|p| u32::from_le_bytes([p[0], p[1], p[2], 0])).collect()
 }
 
 /// Długość klipu obok tytułu: „0:30”, „12:05”, „1:02:05”.

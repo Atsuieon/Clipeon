@@ -22,11 +22,7 @@ use std::time::{Duration, Instant};
 type Blad = Box<dyn std::error::Error + Send + Sync>;
 
 // Przechwytywanie ekranu i lista monitorów zależą od systemu; reszta (kodowanie, bufor, drogi) jest wspólna.
-#[cfg(windows)]
 #[path = "wideo_windows.rs"]
-mod ekran;
-#[cfg(not(windows))]
-#[path = "macos/wideo_ekran.rs"]
 mod ekran;
 pub use ekran::{etykieta_ekranu, monitor_wrocil, monitory, trwaly_id};
 use ekran::{Monitor, Sterowanie, mozliwosci_przechwytywania, uruchom_przechwyt, znajdz_monitor};
@@ -438,11 +434,8 @@ pub fn uruchom(
 
     let mut cmd = crate::ffmpeg::komenda_nagrywania();
     cmd.args(["-hide_banner", "-loglevel", "error"]);
-    // Na macOS każda droga, która dochodzi do końca, przechodzi przez RAM (stąd ostrzeżenie o nadpisaniu)
-    #[cfg_attr(not(windows), allow(unused_assignments))]
     let mut wejscie_potoku = None;
     match droga {
-        #[cfg(windows)]
         Droga::Dda => {
             let wyj = p.wyjscie.clone().ok_or("nie wiadomo, do której karty podłączony jest monitor")?;
             enkodery::dziala_z_tekstura(enkoder, w, h, wyj.karta, Some(wyj.wyjscie))?;
@@ -452,7 +445,6 @@ pub fn uruchom(
                 &format!("ddagrab=output_idx={}:framerate={fps}:draw_mouse=1:video_size={w}x{h}", wyj.wyjscie),
             ]);
         }
-        #[cfg(windows)]
         Droga::Gfx => {
             let karta = p.karta_enkodera.ok_or("nie wiadomo, na której karcie koduje enkoder")?;
             // Próba na obrazie z ekranu, gdy monitor jest na karcie enkodera (klatki gfxcapture są takie same)
@@ -468,9 +460,6 @@ pub fn uruchom(
                 ),
             ]);
         }
-        // Na macOS ffmpeg nie ma ddagrab ani gfxcapture, więc `drogi()` ich nie proponuje
-        #[cfg(not(windows))]
-        Droga::Dda | Droga::Gfx => return Err("ta droga przechwytywania jest tylko na Windows".into()),
         Droga::Potok | Droga::DdaRam => {
             let (ew, eh) = p.ekran;
             let mut filtry = Vec::new();
@@ -902,8 +891,8 @@ const SPRAWDZENIA_OBRAZU_NA_S: u32 = 2;
 /// to dalej czerń. Kanał alfa pomijamy (bywa 0 albo 255).
 pub(crate) fn klatka_czarna(piksele: &[u8], szerokosc: u32, kursor: Option<(i32, i32)>) -> bool {
     let w = szerokosc.max(1) as usize;
-    piksele.chunks_exact(4).enumerate().all(|(i, p)| {
-        u32::from_le_bytes([p[0], p[1], p[2], p[3]]) & 0x00FC_FCFC == 0
+    piksele.as_chunks::<4>().0.iter().enumerate().all(|(i, p)| {
+        u32::from_le_bytes(*p) & 0x00FC_FCFC == 0
             || kursor.is_some_and(|k| przy_kursorze(((i % w) as i32, (i / w) as i32), k))
     })
 }
@@ -952,8 +941,8 @@ impl Czern {
 fn opis_jasnego_pola(piksele: &[u8], szerokosc: u32) -> String {
     let w = szerokosc.max(1) as usize;
     let (mut x0, mut y0, mut x1, mut y1, mut n) = (usize::MAX, usize::MAX, 0, 0, 0u64);
-    for (i, p) in piksele.chunks_exact(4).enumerate() {
-        if u32::from_le_bytes([p[0], p[1], p[2], p[3]]) & 0x00FC_FCFC != 0 {
+    for (i, p) in piksele.as_chunks::<4>().0.iter().enumerate() {
+        if u32::from_le_bytes(*p) & 0x00FC_FCFC != 0 {
             let (x, y) = (i % w, i / w);
             (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
             n += 1;
@@ -967,7 +956,7 @@ fn opis_jasnego_pola(piksele: &[u8], szerokosc: u32) -> String {
 
 /// Przyciemnia klatkę BGRA do ok. 40% jasności — znak w nagraniu, że w tym miejscu gra była schowana.
 fn przyciemnij(piksele: &mut [u8]) {
-    for p in piksele.chunks_exact_mut(4) {
+    for p in piksele.as_chunks_mut::<4>().0 {
         for k in &mut p[..3] {
             *k = (*k as u16 * 2 / 5) as u8;
         }

@@ -1888,7 +1888,6 @@ fn tak_nie(b: bool) -> &'static str {
 }
 
 /// Np. „Windows 11 24H2 (kompilacja 26100.2314)”.
-#[cfg(windows)]
 fn wersja_windows() -> String {
     let Ok(k) = windows_registry::LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") else {
         return "nieznana".into();
@@ -1899,12 +1898,6 @@ fn wersja_windows() -> String {
     // Windows 11 nadal przedstawia się w rejestrze jako „Windows 10” — rozróżniamy po kompilacji
     let nazwa = if kompilacja >= 22000 { "Windows 11" } else { "Windows 10" };
     format!("{nazwa} {wersja} (kompilacja {kompilacja}.{ubr})")
-}
-
-/// Np. „macOS 15.1 (24B83)”.
-#[cfg(not(windows))]
-fn wersja_windows() -> String {
-    crate::system::wersja_systemu()
 }
 
 /// Stały identyfikator monitora do zapisania w ustawieniach. Odłączony monitor: zostaje poprzedni

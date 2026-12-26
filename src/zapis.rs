@@ -313,7 +313,6 @@ pub fn mapuj_dzwiek(cmd: &mut std::process::Command, nazwy: &[&str], miks: Optio
 }
 
 /// Wolne miejsce (bajty) na dysku z danym folderem, dostępne dla bieżącego użytkownika.
-#[cfg(windows)]
 pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
     use std::os::windows::ffi::OsStrExt;
     let szeroka: Vec<u16> = folder.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
@@ -328,15 +327,6 @@ pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
         .ok()?;
     }
     Some(wolne)
-}
-
-/// Wolne miejsce (bajty) na dysku z danym folderem, dostępne dla bieżącego użytkownika.
-#[cfg(not(windows))]
-pub fn wolne_miejsce(folder: &Path) -> Option<u64> {
-    use std::os::unix::ffi::OsStrExt;
-    let sciezka = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-    let mut s: libc::statvfs = unsafe { std::mem::zeroed() };
-    (unsafe { libc::statvfs(sciezka.as_ptr(), &mut s) } == 0).then(|| s.f_bavail as u64 * s.f_frsize as u64)
 }
 
 /// Błąd z jasnym opisem, gdy na dysku jest mniej niż `potrzeba` bajtów (nieznane = próbujemy zapisać).
