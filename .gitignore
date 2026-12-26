@@ -6,5 +6,6 @@
 *.log
 !icons/*.png
 !docs/screenshots/*.png
+!docs/*.png
 /node_modules
 /zasoby-mac

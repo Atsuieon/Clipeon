@@ -11,15 +11,13 @@
   <a href="https://github.com/Atsuieon/Clipeon/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Atsuieon/Clipeon?style=for-the-badge&label=version&labelColor=000000&color=1f1f1f"></a>
 </p>
 
-> [!WARNING]
+> [!IMPORTANT]
 > ## Windows may say Clipeon is a virus. It isn't.
 > Clipeon has no code signing certificate yet (in progress), so SmartScreen shows **"Windows protected your PC"** for every new download.
 >
 > **Click "More info" → "Run anyway".**
 >
-> The installer is built by GitHub Actions straight from the code in this repo. Check it yourself: [VirusTotal scan of 1.6.3](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78) (new releases link their own scan).
-
-<p align="center"><a href="https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78"><img alt="VirusTotal scan" src="https://img.shields.io/badge/VirusTotal-scan-ffffff?style=for-the-badge&logo=virustotal&logoColor=white&labelColor=000000&color=1f1f1f"></a></p>
+> The installer is built by GitHub Actions straight from the code in this repo.
 
 <p align="center"><a href="https://ko-fi.com/L4Q62AQ99P"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Clipeon on Ko-fi"></a></p>
 
@@ -69,7 +67,7 @@
 <summary><b>Windows says "Windows protected your PC".</b></summary>
 
 No code signing certificate yet, so SmartScreen doesn't know Clipeon. Click **More info → Run anyway**.
-The installer is built automatically from the code in this repository. [VirusTotal scan](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78).
+The installer is built automatically from the code in this repository.
 </details>
 
 <details>
@@ -155,9 +153,9 @@ Obraz przechwytuje i koduje karta graficzna (AMD / NVIDIA / Intel). Do tego tryb
 edytor (przycinanie, kadrowanie, zmniejszanie pod Discorda, GIF / WebP), przeciąganie i kopiowanie klipów do innych programów
 oraz „Nagrywaj tylko grę”, które po Alt+Tab zatrzymuje obraz na ostatniej klatce gry. Windows 10 2004+ / 11.
 
-> [!WARNING]
+> [!IMPORTANT]
 > **Windows może uznać Clipeona za wirusa — to nie wirus.** Program nie ma jeszcze certyfikatu podpisu (w trakcie), więc SmartScreen pokazuje **„System Windows ochronił ten komputer”**.
-> Kliknij **Więcej informacji → Uruchom mimo to**. [Skan VirusTotal](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78).
+> Kliknij **Więcej informacji → Uruchom mimo to**.
 
 **Jak zacząć:** pobierz instalator z [najnowszego wydania](https://github.com/Atsuieon/Clipeon/releases/latest), zainstaluj i graj — Clipeon działa w tle przy zegarze (zielona kropka = nagrywa).
 Klik w ikonę otwiera bibliotekę klipów, a język zmienisz w Ustawienia → System → Język.

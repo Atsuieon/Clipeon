@@ -112,7 +112,7 @@ jobs:
           Copy-Item "$($instalator.FullName).sig" wydanie/
           Copy-Item zasoby/ffmpeg/WERSJA.txt wydanie/ffmpeg-windows.txt
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: wydanie/
@@ -124,9 +124,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
-          path: pobrane
+          name: windows
+          path: pobrane/windows
 
       - name: latest.json i opis wydania
         run: |
@@ -152,7 +153,7 @@ jobs:
           } > opis.md
           cat opis.md
 
-      - uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v3
         if: startsWith(github.ref, 'refs/tags/v')
         with:
           name: Clipeon ${{ github.ref_name }}
