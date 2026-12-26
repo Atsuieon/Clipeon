@@ -5,6 +5,9 @@
 - Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.
 - Czas do zniknięcia to zielone tło, które się kurczy.
 - Błąd = czerwony, ostrzeżenie = żółty.
+- Dymki w oknie mają ten sam kształt.
+- Biblioteka: tło z napisów widać mocniej.
+- ShareX nie jest już brany za grę.
 - Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
 - Wyłączanie Windows nie zapisuje już błędów dźwięku.
 
