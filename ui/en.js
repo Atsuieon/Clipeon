@@ -157,6 +157,11 @@ window.SLOWNIK_EN = {
   "Wróć do listy klipów (Esc)": "Back to the clip list (Esc)",
   "Cofa wszystkie zmiany": "Undoes all changes",
   "Cofnij wszystko": "Undo all",
+  "Zmień nazwę": "Rename",
+  "Taka nazwa już jest": "Name already taken",
+  "Pusta nazwa": "Empty name",
+  "Zła nazwa": "Invalid name",
+  "Jeden krok: Ctrl+Z": "One step: Ctrl+Z",
   "Poprzedni klip": "Previous clip",
   "Następny klip": "Next clip",
   "Zaznacz, co rozmyć": "Select what to blur",
@@ -627,6 +632,10 @@ window.SLOWNIK_EN = {
   [
    "^Nie udało się skopiować klipu: (.+)$",
    "Couldn't copy the clip: $1"
+  ],
+  [
+   "^Nie udało się zmienić nazwy: (.+)$",
+   "Couldn't rename: $1"
   ],
   [
    "^Nie udało się przenieść klipu do Kosza: (.+)$",

@@ -7,6 +7,9 @@
 - Błąd = czerwony, ostrzeżenie = żółty.
 - Dymki w oknie mają ten sam kształt.
 - Biblioteka: tło z napisów widać mocniej.
+- Zmiana nazwy klipu: prawy przycisk → Zmień nazwę.
+- Edytor: Ctrl+Z cofa, Ctrl+Y ponawia.
+- Instalator ma zawsze ten sam FFmpeg (rzadziej blokowany przez antywirusy).
 - ShareX i ok. 150 innych programów (narzędzia, launchery, komunikatory) nie są już brane za grę.
 - Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
 - Wyłączanie Windows nie zapisuje już błędów dźwięku.

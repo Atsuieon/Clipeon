@@ -15,6 +15,7 @@ const IKONY = {
   okno: '<path d="M3 8h3a2 2 0 0 0 2-2V3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/>',
   folder: '<path d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"/>',
   kopiuj: '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+  olowek: '<path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/><path d="m15 5 4 4"/>',
   kosz: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
   zamknij: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   odswiez: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
@@ -637,13 +638,18 @@ async function wczytajKlipy() {
 const grupaKlipu = (klip) => (klip.pulpit ? "Pulpit" : klip.gra || "Inne");
 
 /** Napis na kafelku: gra albo program z metadanych („Pulpit · Google Chrome” w trybie pulpitu). */
+const nazwaGryKlipu = (klip) => (klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "Pulpit") : klip.gra);
+
 function opiszKafelek(karta, klip) {
-  const nazwa = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "Pulpit") : klip.gra;
-  // Klip bez nazwy gry (sprzed 1.5.6 albo z samego pulpitu) — w tytule zostaje data, jak dawniej
-  karta.querySelector(".nazwa-klipu").textContent = nazwa || formatData(klip.czas_ms);
-  karta.querySelector(".pomoc").textContent = nazwa
-    ? `${formatData(klip.czas_ms)} · ${formatMB(klip.rozmiar)}`
-    : formatMB(klip.rozmiar);
+  const nazwa = nazwaGryKlipu(klip);
+  // Własna nazwa z „Zmień nazwę” idzie na górę, gra pod nią. Klip bez nazwy gry (sprzed 1.5.6 albo
+  // z samego pulpitu) — w tytule zostaje data, jak dawniej
+  karta.querySelector(".nazwa-klipu").textContent = klip.wlasna || nazwa || formatData(klip.czas_ms);
+  karta.querySelector(".pomoc").textContent = klip.wlasna
+    ? [nazwa, formatData(klip.czas_ms), formatMB(klip.rozmiar)].filter(Boolean).join(" · ")
+    : nazwa
+      ? `${formatData(klip.czas_ms)} · ${formatMB(klip.rozmiar)}`
+      : formatMB(klip.rozmiar);
   karta.dataset.grupa = grupaKlipu(klip);
   const znak = karta.querySelector(".ikona-gry");
   znak.hidden = !klip.gra;
@@ -707,7 +713,7 @@ function pasuje(klip, f = filtr(), bezDaty = false) {
   if (f.gra && grupaKlipu(klip) !== f.gra) return false;
   // Wpisany tekst bez wybranej gry: klipy, których gra (albo program przy pulpicie) go zawiera
   const fraza = f.tekst.trim();
-  if (!f.gra && fraza && !zawiera(`${grupaKlipu(klip)} ${klip.gra}`, fraza)) return false;
+  if (!f.gra && fraza && !zawiera(`${grupaKlipu(klip)} ${klip.gra} ${klip.wlasna || ""}`, fraza)) return false;
   if (f.ulubione && !klip.ulubiony) return false;
   return bezDaty || pasujeData(klip, f);
 }
@@ -1107,6 +1113,54 @@ async function przelaczUlubiony(klip) {
   pokazPasujace();
 }
 
+// „Zmień nazwę”: pole wpisywania nad napisem kafelka (Enter = zapisz, Esc = zostaw)
+function zmienNazwe(klip) {
+  const karta = [...document.querySelectorAll("#siatka .karta.klip")].find((k) => k.dataset.sciezka === klip.sciezka);
+  if (!karta) return;
+  document.querySelector(".pole-nazwy")?.remove();
+  const napis = karta.querySelector(".nazwa-klipu");
+  const r = karta.querySelector(".opis h3").getBoundingClientRect();
+  const pole = document.createElement("input");
+  pole.className = "pole-nazwy";
+  pole.type = "text";
+  pole.maxLength = 80;
+  pole.spellcheck = false;
+  pole.value = klip.wlasna || "";
+  pole.placeholder = napis.textContent;
+  Object.assign(pole.style, { left: `${r.left - 6}px`, top: `${r.top + r.height / 2}px`, width: `${Math.max(r.width + 12, 160)}px` });
+  document.body.append(pole);
+  pole.focus();
+  pole.select();
+  let koniec = false;
+  const zakoncz = async (zapisz) => {
+    if (koniec) return;
+    koniec = true;
+    const nazwa = pole.value.trim();
+    pole.remove();
+    if (!zapisz || !nazwa || nazwa === klip.wlasna) return;
+    let nowa;
+    try {
+      nowa = await invoke("zmien_nazwe_klipu", { sciezka: klip.sciezka, nazwa });
+    } catch (e) {
+      return dymek(String(e));
+    }
+    // Zapamiętane zmiany z edytora idą za klipem
+    const pamiec = czytajPamiecEdycji();
+    if (klip.sciezka in pamiec) {
+      pamiec[nowa] = pamiec[klip.sciezka];
+      delete pamiec[klip.sciezka];
+      piszPamiecEdycji(pamiec);
+    }
+    await wczytajKlipy();
+  };
+  pole.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Enter") zakoncz(true);
+    else if (e.key === "Escape") zakoncz(false);
+  });
+  pole.addEventListener("blur", () => zakoncz(true));
+}
+
 function odswiezGwiazdkeEdytora() {
   const b = $("odtw-ulubiony");
   const tak = !!odtwarzany?.ulubiony;
@@ -1366,7 +1420,7 @@ function odtworz(klip) {
   kreskaWyciszenia = null;
   odtwarzany = klip;
   // Tytuł edytora jak napis na kafelku: gra (albo „Pulpit · program”), a bez niej data
-  const nazwaGry = klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "";
+  const nazwaGry = klip.wlasna || (klip.pulpit ? (klip.gra ? `Pulpit · ${klip.gra}` : "") : klip.gra || "");
   $("odtw-tytul").textContent = nazwaGry ? `${nazwaGry} · ${formatData(klip.czas_ms)}` : formatData(klip.czas_ms);
   $("odtw-opis").textContent = `${klip.nazwa} · ${formatMB(klip.rozmiar)}`;
   odswiezGwiazdkeEdytora();
@@ -1386,6 +1440,7 @@ function odtworz(klip) {
   infoKlipu = INFO_DOMYSLNE;
   ulozZnaczniki();
   ostatniEksport = null;
+  wyczyscHistorie();
   wczytajEdycje(klip);
   zatrzymajDzwiekNaZywo();
   przygotujGlosnosc(klip);
@@ -2031,6 +2086,7 @@ new MutationObserver(() => {
 }).observe($("eksport-info"), { childList: true, characterData: true, subtree: true });
 
 $("cofnij-edycje").innerHTML = zIkona("odswiez", "Cofnij wszystko");
+$("cofnij-edycje").title = "Jeden krok: Ctrl+Z";
 $("cofnij-edycje").addEventListener("click", () => {
   if (eksportTrwa) return;
   zamknijOkienkoWyciszenia();
@@ -2754,6 +2810,96 @@ function zapamietajEdycjeZaChwile() {
   if (!edytowany) return;
   clearTimeout(zapisEdycji);
   zapisEdycji = setTimeout(zapamietajEdycje, 400);
+  notujZaChwile();
+}
+
+// ---------- Edytor: Ctrl+Z / Ctrl+Y ----------
+// Historia stanów edytora otwartego klipu. Stan trafia do niej po chwili spokoju (jedno przeciągnięcie
+// uchwytu = jeden krok). Dopóki klip się wczytuje (czekają zapamiętane zmiany), stan jest tylko punktem
+// startu, żeby Ctrl+Z nie cofał przywracania.
+const HISTORIA_MAX = 100;
+let historia = [];
+let ponow = [];
+let stanHistorii = null;
+let notowanie = null;
+
+function stanEdytora() {
+  return JSON.stringify({
+    zakres: [zakres.start, zakres.koniec],
+    glosnosci: sciezkiGlosu.map((s) => s.glosnosc),
+    kadr,
+    proporcje: proporcjeKadru,
+    wyciszenia,
+    rozmycia,
+    mb: rozmiarDocelowy,
+    format: formatZapisu,
+    zachowaj: $("zachowaj").checked,
+  });
+}
+
+function wyczyscHistorie() {
+  clearTimeout(notowanie);
+  notowanie = null;
+  historia = [];
+  ponow = [];
+  stanHistorii = null;
+}
+
+function notujStan() {
+  clearTimeout(notowanie);
+  notowanie = null;
+  if (!odtwarzany || !dlugosc) return;
+  const s = stanEdytora();
+  if (s === stanHistorii) return;
+  if (stanHistorii !== null && !Object.keys(doPrzywrocenia).length) {
+    historia.push(stanHistorii);
+    if (historia.length > HISTORIA_MAX) historia.shift();
+    ponow = [];
+  }
+  stanHistorii = s;
+}
+
+function notujZaChwile() {
+  clearTimeout(notowanie);
+  notowanie = setTimeout(notujStan, 350);
+}
+
+function ustawStanEdytora(tekst) {
+  const s = JSON.parse(tekst);
+  zakres = { start: s.zakres[0], koniec: s.zakres[1] };
+  sciezkiGlosu.forEach((sc, i) => {
+    sc.glosnosc = s.glosnosci[i] ?? 1;
+    if (sc.glosnosc > 0) sc.przed = sc.glosnosc;
+  });
+  kadr = s.kadr;
+  proporcjeKadru = s.proporcje;
+  kadrowanie = false;
+  wyciszenia = s.wyciszenia;
+  kreskaWyciszenia = null;
+  rozmycia = s.rozmycia;
+  rozmywanie = false;
+  wybraneRozmycie = -1;
+  rozmiarDocelowy = s.mb;
+  formatZapisu = s.format;
+  $("zachowaj").checked = s.zachowaj;
+  zamknijOkienkoWyciszenia();
+  odswiezSciezki();
+  ulozKadr();
+  ulozRozmycia();
+  odswiezEdytor();
+  clearTimeout(notowanie); // ustawiony stan to już punkt w historii
+  notowanie = null;
+}
+
+function cofnijKrok(wstecz) {
+  if (eksportTrwa) return;
+  if (notowanie) notujStan(); // świeża zmiana, która jeszcze nie trafiła do historii
+  const skad = wstecz ? historia : ponow;
+  const dokad = wstecz ? ponow : historia;
+  if (!skad.length || stanHistorii === null) return;
+  dokad.push(stanHistorii);
+  stanHistorii = skad.pop();
+  ustawStanEdytora(stanHistorii);
 }
 
 // Znaczek „Niezapisane zmiany” na kafelkach biblioteki: klip ma zapamiętane zmiany z edytora
@@ -3412,6 +3558,7 @@ function pokazMenu(x, y, klip) {
     ["gwiazdka", klip.ulubiony ? "Usuń z ulubionych" : "Dodaj do ulubionych", () => przelaczUlubiony(klip)],
     ["kopiuj", "Kopiuj (wklej Ctrl+V w Discordzie)", () => kopiujKlip(klip)],
     ["folder", "Pokaż w folderze", () => pokazWFolderze(klip)],
+    ["olowek", "Zmień nazwę", () => zmienNazwe(klip)],
     ["kosz", "Usuń", () => usun(klip)],
   );
   otworzMenu(x, y, pozycje);
@@ -3491,6 +3638,13 @@ document.addEventListener("keydown", (e) => {
     else return;
     e.preventDefault();
     obudzSterowanie();
+  } else if (
+    !$("odtwarzacz").hidden && e.ctrlKey && !e.altKey && ["z", "Z", "y", "Y"].includes(e.key) &&
+    !e.target.closest("input[type=text], input[type=search], textarea")
+  ) {
+    // Ctrl+Z = cofnij, Ctrl+Y albo Ctrl+Shift+Z = ponów
+    e.preventDefault();
+    cofnijKrok(e.key.toLowerCase() === "z" && !e.shiftKey);
   } else if (
     !$("odtwarzacz").hidden && e.ctrlKey && !e.shiftKey && (e.key === "c" || e.key === "C") &&
     !e.target.closest("input, textarea") && !getSelection().toString()

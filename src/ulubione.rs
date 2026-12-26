@@ -1,6 +1,6 @@
 // Ulubione klipy (gwiazdka w bibliotece): nazwy plików w %APPDATA%\Clipeon\ulubione.json.
-// Sama nazwa wystarcza — ma w sobie datę i godzinę nagrania, a Clipeon nie zmienia nazw klipów
-// (zastąpienie klipu wersją z edytora zostawia tę samą nazwę, więc gwiazdka zostaje).
+// Sama nazwa wystarcza — ma w sobie datę i godzinę nagrania (zastąpienie klipu wersją z edytora
+// zostawia tę samą nazwę, a „Zmień nazwę” przenosi gwiazdkę na nową).
 use crate::Zablokuj;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -39,6 +39,22 @@ pub fn ustaw(klip: &Path, ulubiony: bool) -> Result<(), String> {
         zapisz(&plik, &nowy)?;
         *zestaw = nowy;
     }
+    Ok(())
+}
+
+/// Gwiazdka idzie za klipem po zmianie nazwy pliku.
+pub fn przenies(stara: &str, nowa: &str) -> Result<(), String> {
+    let plik = plik().ok_or("Brak zmiennej APPDATA")?;
+    let mut pamiec = ULUBIONE.zablokuj();
+    let zestaw = pamiec.get_or_insert_with(|| wczytaj(Some(&plik)));
+    if !zestaw.contains(stara) {
+        return Ok(());
+    }
+    let mut nowy = zestaw.clone();
+    nowy.remove(stara);
+    nowy.insert(nowa.to_string());
+    zapisz(&plik, &nowy)?;
+    *zestaw = nowy;
     Ok(())
 }
 

@@ -416,6 +416,14 @@ select option { background: #0a0a0a; }
 }
 .menu button:hover, .menu button:focus-visible { background: var(--hover); outline: none; }
 
+/* „Zmień nazwę”: pole nad napisem kafelka */
+.pole-nazwy {
+  position: fixed; z-index: 21; transform: translateY(-50%); padding: 5px 6px; border: 1px solid var(--ramka-pola);
+  border-radius: 8px; background: #0a0a0a; color: inherit; font: inherit; font-size: 14px; font-weight: 600; outline: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.6);
+}
+.pole-nazwy:focus { border-color: rgba(255, 255, 255, 0.35); }
+
 /* Dymek z komunikatem: ten sam kształt co dymek nad grą (lewy górny i prawy dolny róg bardziej zaokrąglone) */
 .dymek {
   position: fixed; left: 50%; bottom: 34px; transform: translateX(-50%); z-index: 30;

@@ -748,6 +748,13 @@ fn usun_klip(rdzen: State<'_, Rdzen>, sciezka: PathBuf) -> Result<(), String> {
     klipy::usun(&klip)
 }
 
+/// „Zmień nazwę” w bibliotece; zwraca nową ścieżkę klipu.
+#[tauri::command]
+fn zmien_nazwe_klipu(rdzen: State<'_, Rdzen>, sciezka: PathBuf, nazwa: String) -> Result<PathBuf, String> {
+    let klip = klipy::sprawdz_sciezke(&rdzen.config().folder_klipow, &sciezka)?;
+    klipy::zmien_nazwe(&klip, &nazwa)
+}
+
 /// Gwiazdka przy klipie: ulubione klipy da się odfiltrować, a sprzątanie ich nie rusza.
 #[tauri::command]
 fn ustaw_ulubiony(rdzen: State<'_, Rdzen>, sciezka: PathBuf, ulubiony: bool) -> Result<(), String> {
@@ -1015,6 +1022,7 @@ pub fn uruchom() {
             pokaz_w_folderze,
             kopiuj_klip,
             usun_klip,
+            zmien_nazwe_klipu,
             ustaw_ulubiony,
             zmienia_nagrywanie,
             otworz_folder,

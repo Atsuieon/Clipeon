@@ -34,11 +34,36 @@ jobs:
         with:
           node-version: 24
 
+      # Stały FFmpeg: ten sam ffmpeg.exe w każdym wydaniu (ten sam hash = Windows i antywirusy znają go
+      # z poprzednich wersji i rzadziej blokują). Trzymany w szkicu wydania „ffmpeg-pin” (szkic widzi tylko
+      # właściciel repozytorium). Pierwsze wydanie bez szkicu pobiera „latest” i zapisuje go tam.
+      # Nowszy FFmpeg: usunąć szkic „ffmpeg-pin” w Releases — następne wydanie weźmie świeży.
       - name: FFmpeg (LGPL) do instalatora
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          $repo = $env:GITHUB_REPOSITORY
           $url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/$env:FFMPEG_ZIP"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          $pin = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.draft -and $_.name -eq 'ffmpeg-pin' } | Select-Object -First 1
+          $plik = $pin.assets | Where-Object { $_.name -eq $env:FFMPEG_ZIP } | Select-Object -First 1
+          if ($plik) {
+            $url = "szkic ffmpeg-pin ($($pin.created_at)), pierwotnie FFmpeg-Builds latest"
+            Invoke-WebRequest "https://api.github.com/repos/$repo/releases/assets/$($plik.id)" -OutFile ffmpeg.zip `
+              -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/octet-stream" }
+          } else {
+            Invoke-WebRequest $url -OutFile ffmpeg.zip
+            Copy-Item ffmpeg.zip $env:FFMPEG_ZIP
+            if ($pin) {
+              gh release upload ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --clobber
+            } else {
+              gh release create ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --draft --title ffmpeg-pin `
+                --notes "Stały FFmpeg do instalatora Clipeona (nie wydanie). Usuń, żeby następne wydanie wzięło nowszy."
+            }
+            Remove-Item $env:FFMPEG_ZIP
+          }
+          "SHA-256 ffmpeg.zip: $((Get-FileHash ffmpeg.zip).Hash)"
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-zip
           $bin = Get-ChildItem ffmpeg-zip -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           $licencja = Get-ChildItem ffmpeg-zip -Recurse -Filter LICENSE.txt | Select-Object -First 1
