@@ -1,5 +1,5 @@
-# Testy: testy jednostkowe na windows-latest przy każdym PR i po scaleniu do main.
-# Gałęzie robocze testuje sam PR (bez drugiego, takiego samego przebiegu z push).
+# Testy: testy jednostkowe na windows-latest tylko przy PR (i ręcznie: Run workflow).
+# Po scaleniu do main nic się nie odpala, bo PR już sprawdził ten kod.
 # Zmiany tylko w dokumentacji / stronie (docs/, *.md) nie uruchamiają testów.
 # Od 1.6.1 tylko Windows (wersja na Maca zostaje na 1.6.0, bez budowania w CI).
 name: Testy
@@ -7,15 +7,7 @@ name: Testy
 on:
   pull_request:
     paths-ignore: ["docs/**", "**.md", "LICENSE", ".github/FUNDING.yml"]
-  push:
-    branches: ["main"]
-    paths-ignore: ["docs/**", "**.md", "LICENSE", ".github/FUNDING.yml"]
   workflow_dispatch:
-
-# Nowy push do tego samego PR przerywa poprzedni, niedokończony przebieg.
-concurrency:
-  group: testy-${{ github.event.pull_request.number || github.ref }}
-  cancel-in-progress: true
 
 permissions:
   contents: read
