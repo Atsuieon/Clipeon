@@ -54,14 +54,6 @@ jobs:
               -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/octet-stream" }
           } else {
             Invoke-WebRequest $url -OutFile ffmpeg.zip
-            Copy-Item ffmpeg.zip $env:FFMPEG_ZIP
-            if ($pin) {
-              gh release upload ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --clobber
-            } else {
-              gh release create ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --draft --title ffmpeg-pin `
-                --notes "Stały FFmpeg do instalatora Clipeona (nie wydanie). Usuń, żeby następne wydanie wzięło nowszy."
-            }
-            Remove-Item $env:FFMPEG_ZIP
           }
           "SHA-256 ffmpeg.zip: $((Get-FileHash ffmpeg.zip).Hash)"
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-zip
@@ -86,6 +78,19 @@ jobs:
             if (-not ($filtry -match "\s$f\s")) { throw "Brak filtra $f w buildzie FFmpeg" }
           }
           Get-Content zasoby/ffmpeg/WERSJA.txt -TotalCount 1
+          # Świeży „latest” przeszedł sprawdzenia: od teraz to on jest stałym FFmpeg (błąd tu nie psuje wydania)
+          if (-not $plik) {
+            Copy-Item ffmpeg.zip $env:FFMPEG_ZIP
+            if ($pin) {
+              gh release upload ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --clobber
+            } else {
+              gh release create ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --draft --title ffmpeg-pin `
+                --notes "Stały FFmpeg do instalatora Clipeona (nie wydanie). Usuń, żeby następne wydanie wzięło nowszy."
+            }
+            if ($LASTEXITCODE -ne 0) { "Nie udało się zapisać szkicu ffmpeg-pin (wydanie idzie dalej)" }
+            Remove-Item $env:FFMPEG_ZIP
+          }
+          exit 0
 
       - name: Instalator
         shell: pwsh
