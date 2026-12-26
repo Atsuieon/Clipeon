@@ -1,11 +1,11 @@
-# Testy: testy jednostkowe na windows-latest po każdym PR i wypchnięciu gałęzi roboczej.
+# Testy: testy jednostkowe na windows-latest po każdym PR i wypchnięciu na main (gałąź z PR testuje się raz, przez PR).
 # Od 1.6.1 tylko Windows (wersja na Maca zostaje na 1.6.0, bez budowania w CI).
 name: Testy
 
 on:
   pull_request:
   push:
-    branches: ["main", "claude/**"]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
