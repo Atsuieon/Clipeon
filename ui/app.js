@@ -464,7 +464,7 @@ async function kopiujDiagnostyke() {
   try {
     const tekst = await invoke("diagnostyka");
     await navigator.clipboard.writeText(tekst);
-    dymek("Skopiowano diagnostykę — wklej ją do zgłoszenia");
+    dymek("Diagnostyka skopiowana");
   } catch (e) {
     dymek(`Nie udało się skopiować: ${e}`);
   }

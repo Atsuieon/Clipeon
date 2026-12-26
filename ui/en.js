@@ -224,7 +224,7 @@ window.SLOWNIK_EN = {
   "Którą grę nagrywać": "Which game to record",
   "Nagrywa cały czas, nazwę bierze z okna na wierzchu": "Records all the time, takes the name from the window on top",
   "Nie znaleziono monitorów": "No monitors found",
-  "Skopiowano diagnostykę — wklej ją do zgłoszenia": "Diagnostics copied — paste them into the report",
+  "Diagnostyka skopiowana": "Diagnostics copied",
   "Uruchamiam nagrywanie od nowa…": "Restarting recording…",
   "Zapisuję klip…": "Saving the clip…",
   "Kliknij „Nagraj film”.": "Click “Record film”.",

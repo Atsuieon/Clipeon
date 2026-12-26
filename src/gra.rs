@@ -130,6 +130,8 @@ const POMIJANE: &[&str] = &[
     "obsidian.exe",
     // Celowniki i panele karty dźwiękowej — małe okna na wierzchu gry
     "crosshairx.exe",
+    // Zrzuty ekranu (ShareX gra dźwięk przy zrzucie i brał miejsce gry)
+    "sharex.exe",
     "creative.sbcommand.exe",
 ];
 
@@ -534,6 +536,7 @@ mod testy {
         assert!(!mozliwa_gra("Spotify.exe"));
         assert!(!mozliwa_gra("steamwebhelper.exe"));
         assert!(!mozliwa_gra("claude.exe"));
+        assert!(!mozliwa_gra("ShareX.exe"));
         assert!(!mozliwa_gra("CrosshairX.exe"));
         assert!(POMIJANE.iter().all(|p| *p == p.to_ascii_lowercase()));
         assert!(mozliwa_gra("Cyberpunk2077.exe"));
