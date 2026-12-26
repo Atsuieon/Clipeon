@@ -65,12 +65,11 @@ pub struct Stan {
     pub skrot_znacznika_blad: Option<String>,
 }
 
-/// Zapisany klip do dymka: plik, długość, gra i kadr z chwili skrótu (BGRA, `rysunek_dymka::MINIATURA`;
+/// Zapisany klip do dymka: plik, długość i kadr z chwili skrótu (BGRA, `rysunek_dymka::MINIATURA`;
 /// tylko gdy obraz idzie przez RAM — inaczej dymek bierze kadr z pliku).
 pub struct ZapisanyKlip {
     pub plik: PathBuf,
     pub sekundy: f64,
-    pub gra: String,
     pub kadr: Option<Vec<u8>>,
     /// Chwila skrótu (do dziennika: ile minęło do dymka)
     pub od: Instant,
@@ -987,8 +986,8 @@ impl Rdzen {
             return;
         };
         let przedrostek = if pulpit { "Clipeon_Pulpit" } else { "Clipeon" };
-        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra.clone(), podpis) {
-            Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, gra: gra.unwrap_or_default(), kadr, od })),
+        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra, podpis) {
+            Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, kadr, od })),
             Err(e) => {
                 crate::dziennik::blad(&format!("Nie udało się zapisać klipu: {e}"));
                 powiadom(Zdarzenie::BladZapisu(e));
@@ -1889,7 +1888,6 @@ fn tak_nie(b: bool) -> &'static str {
 }
 
 /// Np. „Windows 11 24H2 (kompilacja 26100.2314)”.
-#[cfg(windows)]
 fn wersja_windows() -> String {
     let Ok(k) = windows_registry::LOCAL_MACHINE.open(r"SOFTWARE\Microsoft\Windows NT\CurrentVersion") else {
         return "nieznana".into();
@@ -1900,12 +1898,6 @@ fn wersja_windows() -> String {
     // Windows 11 nadal przedstawia się w rejestrze jako „Windows 10” — rozróżniamy po kompilacji
     let nazwa = if kompilacja >= 22000 { "Windows 11" } else { "Windows 10" };
     format!("{nazwa} {wersja} (kompilacja {kompilacja}.{ubr})")
-}
-
-/// Np. „macOS 15.1 (24B83)”.
-#[cfg(not(windows))]
-fn wersja_windows() -> String {
-    crate::system::wersja_systemu()
 }
 
 /// Stały identyfikator monitora do zapisania w ustawieniach. Odłączony monitor: zostaje poprzedni

@@ -1,7 +1,7 @@
 # Wydanie: po wypchnięciu tagu v* (np. v1.0.0) budujemy instalator dla Windows z FFmpeg (LGPL)
 # i dołączamy go do Release razem z latest.json dla automatycznych aktualizacji.
-# Od 1.6.1 tylko Windows (decyzja brosky'ego 2026-12-12): wersja na Maca zostaje na 1.6.0. Kod Maca
-# i skrypt instalator/ffmpeg-mac.sh zostają w repozytorium; job „macos” jest w historii (wydanie 1.6.0).
+# Od 1.6.1 tylko Windows (decyzja brosky'ego 2026-12-12): wersja na Maca zostaje na 1.6.0.
+# Kod Maca usunięty w 1.6.5 (jest w historii gita, job „macos” w wydaniu 1.6.0).
 name: Wydanie
 
 on:
@@ -34,11 +34,28 @@ jobs:
         with:
           node-version: 24
 
+      # Stały FFmpeg: ten sam ffmpeg.exe w każdym wydaniu (ten sam hash = Windows i antywirusy znają go
+      # z poprzednich wersji i rzadziej blokują). Trzymany w szkicu wydania „ffmpeg-pin” (szkic widzi tylko
+      # właściciel repozytorium). Pierwsze wydanie bez szkicu pobiera „latest” i zapisuje go tam.
+      # Nowszy FFmpeg: usunąć szkic „ffmpeg-pin” w Releases — następne wydanie weźmie świeży.
       - name: FFmpeg (LGPL) do instalatora
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
+          $repo = $env:GITHUB_REPOSITORY
           $url = "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/latest/$env:FFMPEG_ZIP"
-          Invoke-WebRequest $url -OutFile ffmpeg.zip
+          $pin = gh api "repos/$repo/releases?per_page=100" | ConvertFrom-Json |
+            Where-Object { $_.draft -and $_.name -eq 'ffmpeg-pin' } | Select-Object -First 1
+          $plik = $pin.assets | Where-Object { $_.name -eq $env:FFMPEG_ZIP } | Select-Object -First 1
+          if ($plik) {
+            $url = "szkic ffmpeg-pin ($($pin.created_at)), pierwotnie FFmpeg-Builds latest"
+            Invoke-WebRequest "https://api.github.com/repos/$repo/releases/assets/$($plik.id)" -OutFile ffmpeg.zip `
+              -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; Accept = "application/octet-stream" }
+          } else {
+            Invoke-WebRequest $url -OutFile ffmpeg.zip
+          }
+          "SHA-256 ffmpeg.zip: $((Get-FileHash ffmpeg.zip).Hash)"
           Expand-Archive ffmpeg.zip -DestinationPath ffmpeg-zip
           $bin = Get-ChildItem ffmpeg-zip -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           $licencja = Get-ChildItem ffmpeg-zip -Recurse -Filter LICENSE.txt | Select-Object -First 1
@@ -61,6 +78,19 @@ jobs:
             if (-not ($filtry -match "\s$f\s")) { throw "Brak filtra $f w buildzie FFmpeg" }
           }
           Get-Content zasoby/ffmpeg/WERSJA.txt -TotalCount 1
+          # Świeży „latest” przeszedł sprawdzenia: od teraz to on jest stałym FFmpeg (błąd tu nie psuje wydania)
+          if (-not $plik) {
+            Copy-Item ffmpeg.zip $env:FFMPEG_ZIP
+            if ($pin) {
+              gh release upload ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --clobber
+            } else {
+              gh release create ffmpeg-pin $env:FFMPEG_ZIP --repo $repo --draft --title ffmpeg-pin `
+                --notes "Stały FFmpeg do instalatora Clipeona (nie wydanie). Usuń, żeby następne wydanie wzięło nowszy."
+            }
+            if ($LASTEXITCODE -ne 0) { "Nie udało się zapisać szkicu ffmpeg-pin (wydanie idzie dalej)" }
+            Remove-Item $env:FFMPEG_ZIP
+          }
+          exit 0
 
       - name: Instalator
         shell: pwsh

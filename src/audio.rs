@@ -830,13 +830,15 @@ impl Czujnik {
 fn szczyt_probek(bity: u16, dane: &[u8]) -> f32 {
     match bity {
         32 => dane
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]).abs())
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b).abs())
             .filter(|v| v.is_finite())
             .fold(0.0, f32::max),
-        16 => dane.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]]).unsigned_abs()).max().unwrap_or(0) as f32 / 32768.0,
+        16 => dane.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b).unsigned_abs()).max().unwrap_or(0) as f32 / 32768.0,
         24 => {
-            dane.chunks_exact(3).map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8).unsigned_abs()).max().unwrap_or(0) as f32
+            dane.as_chunks::<3>().0.iter().map(|b| (i32::from_le_bytes([0, b[0], b[1], b[2]]) >> 8).unsigned_abs()).max().unwrap_or(0) as f32
                 / 8_388_608.0
         }
         _ => 0.0,

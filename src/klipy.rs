@@ -20,6 +20,8 @@ pub struct Klip {
     pub gra: String,
     /// Gwiazdka w bibliotece (`ulubione.rs`)
     pub ulubiony: bool,
+    /// Nazwa nadana przez użytkownika („Zmień nazwę”); pusta, gdy plik ma nazwę z datą od Clipeona
+    pub wlasna: String,
 }
 
 #[derive(Serialize)]
@@ -72,8 +74,82 @@ fn zbierz(folder: &Path, klipy: &mut Vec<Klip>) {
             .unwrap_or_default()
             .trim()
             .to_string();
-        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra, ulubiony: false });
+        let wlasna = wlasna_nazwa(&stem).to_string();
+        klipy.push(Klip { sciezka: w.path(), nazwa, rozmiar: m.len(), czas_ms, pulpit, film, gra, ulubiony: false, wlasna });
     }
+}
+
+/// Przedrostki nazw plików Clipeona. Film i pulpit zostają też po zmianie nazwy (od nich zależy
+/// zakładka Filmy i grupa „Pulpit”).
+const PRZEDROSTEK_FILMU: &str = "Clipeon_Film_";
+const PRZEDROSTEK_PULPITU: &str = "Clipeon_Pulpit_";
+
+/// Nazwa nadana przez użytkownika: nazwa pliku bez przedrostka Clipeona, o ile nie zaczyna się od daty
+/// („Clipeon_2026-12-26_18-30-00” = nazwa od Clipeona, także z dopiskami edytora „_cut”, „_2”).
+fn wlasna_nazwa(stem: &str) -> &str {
+    let reszta = [PRZEDROSTEK_FILMU, PRZEDROSTEK_PULPITU, "Clipeon_"]
+        .iter()
+        .find_map(|p| stem.strip_prefix(p))
+        .unwrap_or(stem);
+    let b = reszta.as_bytes();
+    let data = b.len() >= 10 && b[..10].iter().enumerate().all(|(i, c)| if i == 4 || i == 7 { *c == b'-' } else { c.is_ascii_digit() });
+    if data && reszta.len() != stem.len() { "" } else { reszta }
+}
+
+/// Nazwa od użytkownika przerobiona na bezpieczną nazwę pliku Windows.
+fn czysta_nazwa_pliku(tekst: &str) -> Result<String, String> {
+    let nazwa: String = tekst
+        .chars()
+        .filter(|c| !c.is_control() && !r#"<>:"/\|?*"#.contains(*c))
+        .take(80)
+        .collect();
+    let nazwa = nazwa.trim().trim_end_matches(['.', ' ']).to_string();
+    if nazwa.is_empty() {
+        return Err("Pusta nazwa".into());
+    }
+    let rdzen = nazwa.split('.').next().unwrap_or("").trim().to_ascii_uppercase();
+    let zarezerwowana = ["CON", "PRN", "AUX", "NUL"].contains(&rdzen.as_str())
+        || ((rdzen.starts_with("COM") || rdzen.starts_with("LPT")) && rdzen.len() == 4 && rdzen.as_bytes()[3].is_ascii_digit());
+    if zarezerwowana {
+        return Err("Zła nazwa".into());
+    }
+    Ok(nazwa)
+}
+
+/// Zmienia nazwę klipu (w tym samym folderze). Miniatura i gwiazdka idą za klipem. Zwraca nową ścieżkę.
+pub fn zmien_nazwe(klip: &Path, nowa: &str) -> Result<PathBuf, String> {
+    if w_uzyciu(klip) {
+        return Err("Ten klip jest właśnie zapisywany w nowej wersji — spróbuj za chwilę".into());
+    }
+    let stara = klip.file_name().ok_or("To nie jest plik klipu")?.to_string_lossy().into_owned();
+    let przedrostek = if jest_filmem(&stara) {
+        PRZEDROSTEK_FILMU
+    } else if stara.starts_with(PRZEDROSTEK_PULPITU) {
+        PRZEDROSTEK_PULPITU
+    } else {
+        ""
+    };
+    let nazwa = format!("{przedrostek}{}.mp4", czysta_nazwa_pliku(nowa)?);
+    let cel = klip.with_file_name(&nazwa);
+    if nazwa == stara {
+        return Ok(cel);
+    }
+    // Sama zmiana wielkości liter: na Windows to ten sam plik
+    if cel.exists() && !nazwa.eq_ignore_ascii_case(&stara) {
+        return Err("Taka nazwa już jest".into());
+    }
+    let stary_klucz = klucz(klip).ok();
+    std::fs::rename(klip, &cel).map_err(|e| format!("Nie udało się zmienić nazwy: {e}"))?;
+    if let (Some(k), Ok(nowy)) = (stary_klucz, klucz(&cel)) {
+        let folder = folder_miniatur();
+        for koncowka in [".jpg", ".txt", ".gra.txt", ".maly.png", ".szary.png"] {
+            let _ = std::fs::rename(folder.join(format!("{k}{koncowka}")), folder.join(format!("{nowy}{koncowka}")));
+        }
+    }
+    if let Err(e) = crate::ulubione::przenies(&stara, &nazwa) {
+        crate::dziennik::blad(&e);
+    }
+    Ok(cel)
 }
 
 /// Czy plik o tej nazwie to film (długie nagranie albo jego przycięta / skompresowana kopia).
@@ -240,13 +316,13 @@ pub fn miniatura(klip: &Path) -> Result<Miniatura, String> {
     Ok(Miniatura { obraz, dlugosc, gra })
 }
 
-/// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji), długość
-/// klipu w sekundach i nazwa gry z metadanych. Najpierw ostatnia klatka kluczowa (są co sekundę, a
+/// Kadr do dymka po zapisie: obrazek `szer`×`wys` (0x00RRGGBB, przycięty do tych proporcji) i długość
+/// klipu w sekundach. Najpierw ostatnia klatka kluczowa (są co sekundę, a
 /// końcówka klipu to chwila, dla której go zapisano; jedna klatka kluczowa dekoduje się od ręki), a gdy
 /// jej nie ma (np. plik z innym odstępem klatek kluczowych) — pierwsza klatka pliku. Zwykły priorytet
 /// (to ułamek sekundy pracy, a z niskim gra potrafiła go dusić przez sekundy) i najwyżej `limit`:
 /// na wolnym albo zajętym komputerze dymek nie może czekać w nieskończoność — wtedy jest bez kadru.
-pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64, String)> {
+pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) -> Option<(Vec<u32>, f64)> {
     let koniec = std::time::Instant::now() + limit;
     let filtr = format!("scale={szer}:{wys}:force_original_aspect_ratio=increase:flags=bilinear,crop={szer}:{wys},format=bgra");
     for poczatek in [&["-skip_frame", "nokey", "-sseof", "-2"][..], &["-ss", "0"][..]] {
@@ -258,7 +334,7 @@ pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) 
             .args(["-map", "0:v:0", "-frames:v", "1", "-an", "-sn", "-dn", "-vf", &filtr, "-f", "rawvideo", "-"]);
         let (bajty, opis) = uruchom_z_limitem(cmd, koniec)?;
         if let Some(piksele) = piksele_kadru(&bajty, szer, wys) {
-            return Some((piksele, dlugosc_z_opisu(&opis).unwrap_or(0.0), nazwa_gry_z_opisu(&opis).unwrap_or_default()));
+            return Some((piksele, dlugosc_z_opisu(&opis).unwrap_or(0.0)));
         }
     }
     None
@@ -556,7 +632,7 @@ pub fn fala(klip: &Path, nr: u32, kubelki: usize) -> Result<Vec<u8>, String> {
     if !wynik.status.success() {
         return Err("ffmpeg nie odczytał ścieżki dźwięku".into());
     }
-    let probki: Vec<i16> = wynik.stdout.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])).collect();
+    let probki: Vec<i16> = wynik.stdout.as_chunks::<2>().0.iter().map(|b| i16::from_le_bytes(*b)).collect();
     Ok(szczyty(&probki, kubelki.clamp(1, 4000)))
 }
 
@@ -618,7 +694,7 @@ mod testy {
     }
 
     use super::{
-        lista, nazwa_gry_z_opisu, nazwy_sciezek_z_opisu, obraz_z_opisu, piksele_kadru, sprawdz_sciezke, sprawdz_wynik_w, szczyty,
+        czysta_nazwa_pliku, lista, nazwa_gry_z_opisu, nazwy_sciezek_z_opisu, obraz_z_opisu, piksele_kadru, sprawdz_sciezke, sprawdz_wynik_w, szczyty, wlasna_nazwa, zmien_nazwe,
         usun_starsze, uruchom_z_limitem, znaczniki_z_opisu,
     };
 
@@ -750,6 +826,44 @@ mod testy {
         std::fs::write(folder.join("2026-11").join("Clipeon_2026-11-10_18-30-00.mp4"), b"nowy").unwrap();
         std::fs::write(folder.join("2026-11").join("notatka.txt"), b"nie klip").unwrap();
         folder
+    }
+
+    #[test]
+    fn wlasna_nazwa_tylko_od_uzytkownika() {
+        assert_eq!(wlasna_nazwa("Clipeon_2026-11-10_18-30-00"), "");
+        assert_eq!(wlasna_nazwa("Clipeon_Pulpit_2026-11-10_18-30-00_cut_2"), "");
+        assert_eq!(wlasna_nazwa("Clipeon_Film_2026-11-10_18-30-00"), "");
+        assert_eq!(wlasna_nazwa("Clipeon_Film_Finał rankedu"), "Finał rankedu");
+        assert_eq!(wlasna_nazwa("Ace na Mirage"), "Ace na Mirage");
+        assert_eq!(wlasna_nazwa("2026-12-24 wigilia"), "2026-12-24 wigilia");
+        assert_eq!(czysta_nazwa_pliku("  ace: 1v5? ").unwrap(), "ace 1v5");
+        assert_eq!(czysta_nazwa_pliku("koniec...").unwrap(), "koniec");
+        assert!(czysta_nazwa_pliku(" /?* ").is_err());
+        assert!(czysta_nazwa_pliku("con").is_err());
+        assert!(czysta_nazwa_pliku("COM1.txt").is_err());
+        assert!(czysta_nazwa_pliku("Console").is_ok());
+    }
+
+    #[test]
+    fn zmiana_nazwy_zostawia_film_w_filmach() {
+        let folder = przyklad("nazwa");
+        let film = folder.join("Clipeon_Film_2026-11-10_18-00-00.mp4");
+        std::fs::write(&film, b"film").unwrap();
+        let nowy = zmien_nazwe(&film, "Finał").unwrap();
+        assert_eq!(nowy, folder.join("Clipeon_Film_Finał.mp4"));
+        assert!(nowy.exists() && !film.exists());
+        let klip = folder.join("Clipeon_2026-10-01_12-00-00.mp4");
+        let ace = zmien_nazwe(&klip, "Ace").unwrap();
+        assert_eq!(ace, folder.join("Ace.mp4"));
+        // Zajęta nazwa i ta sama nazwa
+        std::fs::write(folder.join("Zajety.mp4"), b"x").unwrap();
+        assert_eq!(zmien_nazwe(&ace, "Zajety").unwrap_err(), "Taka nazwa już jest");
+        assert_eq!(zmien_nazwe(&ace, "Ace").unwrap(), ace);
+        let lista = lista(&folder);
+        assert!(lista.iter().any(|k| k.film && k.wlasna == "Finał"));
+        assert!(lista.iter().any(|k| !k.film && k.wlasna == "Ace"));
+        assert!(lista.iter().any(|k| k.wlasna.is_empty()));
+        let _ = std::fs::remove_dir_all(&folder);
     }
 
     #[test]

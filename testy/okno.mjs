@@ -128,6 +128,12 @@ function udawanyTauri() {
     usun_klip: (a) => {
       window.__usuniete = [...(window.__usuniete || []), a.sciezka];
     },
+    zmien_nazwe_klipu: (a) => {
+      const k = (window.__klipy || []).find((k) => k.sciezka === a.sciezka);
+      const nowa = a.sciezka.replace(/[^\\]+$/, `${a.nazwa}.mp4`);
+      if (k) Object.assign(k, { sciezka: nowa, nazwa: `${a.nazwa}.mp4`, wlasna: a.nazwa });
+      return nowa;
+    },
     otworz_wsparcie: () => {
       window.__wsparcie = (window.__wsparcie || 0) + 1;
     },
@@ -600,6 +606,17 @@ sprawdz((await strona.textContent("#podsumowanie")).startsWith("2 klipy "), `pod
   sprawdz((await strona.getAttribute("#odtw-ulubiony", "aria-pressed")) === "true", "gwiazdka w edytorze nie pokazuje ulubionego");
   await strona.click("#odtw-zamknij");
   await strona.waitForTimeout(150);
+  // „Zmień nazwę”: pole nad napisem kafelka, Enter zapisuje, nowa nazwa na kafelku i w szukaniu
+  await strona.click("#siatka .karta.klip >> nth=0", { button: "right" });
+  await strona.click('#menu button:has-text("Zmień nazwę")');
+  sprawdz(await strona.isVisible(".pole-nazwy"), "brak pola „Zmień nazwę”");
+  await strona.fill(".pole-nazwy", "Ace na Mirage");
+  await zrzut("0h-zmien-nazwe");
+  await strona.keyboard.press("Enter");
+  await strona.waitForTimeout(300);
+  sprawdz(await strona.isHidden("#odtwarzacz") && (await strona.locator(".pole-nazwy").count()) === 0, "Enter w polu nazwy otwiera klip albo zostawia pole");
+  sprawdz((await strona.textContent("#siatka .karta.klip >> nth=0 >> .nazwa-klipu")) === "Ace na Mirage", `kafelek nie pokazuje nowej nazwy: ${await strona.textContent("#siatka .karta.klip >> nth=0 >> .nazwa-klipu")}`);
+  await zrzut("0i-nowa-nazwa");
   // Filmy mają własne filtry
   await strona.click('#filtry .filtr[data-grupa="Valorant"]');
   await strona.evaluate(() => { filtry.filmy.ulubione = true; });
@@ -1134,6 +1151,16 @@ sprawdz(t1 - t0 > 0.005 && t1 - t0 < 0.03, `kropka nie przesuwa o jedną klatkę
 await strona.keyboard.press(",");
 await strona.waitForTimeout(100);
 sprawdz(Math.abs((await v(() => $("wideo").currentTime)) - t0) < 0.02, "przecinek nie cofa o jedną klatkę");
+
+// Ctrl+Z / Ctrl+Y: jeden krok wstecz i z powrotem
+await v(() => przesun("koniec", 12));
+await strona.waitForTimeout(450);
+await strona.keyboard.press("Control+z");
+sprawdz(Math.abs((await v(() => zakres.koniec)) - 20) < 0.1, `Ctrl+Z nie cofa zaznaczenia: ${await v(() => zakres.koniec)}`);
+await strona.keyboard.press("Control+y");
+sprawdz(Math.abs((await v(() => zakres.koniec)) - 12) < 0.1, `Ctrl+Y nie ponawia zaznaczenia: ${await v(() => zakres.koniec)}`);
+await v(() => przesun("koniec", 20));
+await strona.waitForTimeout(450);
 
 // „Zachowaj oryginał”: domyślnie wyłączone — przycięta wersja zastępuje oryginał
 await v(() => przesun("koniec", 12));

@@ -128,7 +128,6 @@ fn argumenty_okna() -> String {
 }
 
 /// Windows 11 rysuje wokół okna obwódkę w kolorze akcentu (u użytkownika zielonym) — ustawiamy ciemną.
-#[cfg(windows)]
 fn ciemna_obwodka(okno: &tauri::WebviewWindow) {
     use windows::Win32::Foundation::{COLORREF, HWND};
     use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DwmSetWindowAttribute};
@@ -143,10 +142,6 @@ fn ciemna_obwodka(okno: &tauri::WebviewWindow) {
         );
     }
 }
-
-/// macOS nie rysuje kolorowej obwódki okna.
-#[cfg(not(windows))]
-fn ciemna_obwodka(_okno: &tauri::WebviewWindow) {}
 
 /// Ustawia widoczność ikony przy zegarze i zapamiętuje, że Clipeon już to zrobił.
 /// Windows czyta to ustawienie tylko przy dodawaniu ikony, więc po zapisie dodajemy ją ponownie.
@@ -233,7 +228,7 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
             if crate::ffmpeg::to_blokada(&e) {
                 pokaz_dymek_blokady(app, "Nie udało się zapisać klipu", &e, false);
             } else {
-                pokaz_dymek(app, "Nie udało się zapisać klipu", &e, true, false);
+                pokaz_dymek(app, "Nie udało się zapisać klipu", &e, crate::powiadomienie::Znak::Blad, false);
             }
         }
         // Clipeon nie nagrywa: dymek wisi do czasu naprawy albo kliknięcia (kliknięcie otwiera okno)
@@ -244,30 +239,30 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
             if crate::ffmpeg::to_blokada(&opis) {
                 pokaz_dymek_blokady(app, "Clipeon nie nagrywa", &opis, true);
             } else {
-                pokaz_dymek(app, "Clipeon nie nagrywa", &opis, true, true);
+                pokaz_dymek(app, "Clipeon nie nagrywa", &opis, crate::powiadomienie::Znak::Blad, true);
             }
         }
-        Zdarzenie::Uwaga { tytul, opis } => pokaz_dymek(app, &tytul, &opis, true, false),
+        Zdarzenie::Uwaga { tytul, opis } => pokaz_dymek(app, &tytul, &opis, crate::powiadomienie::Znak::Uwaga, false),
         // Mikrofon chyba nie nagrywa głosu: własny dźwięk ostrzeżenia (inny niż błąd i zapis) i dymek
         Zdarzenie::UwagaMikrofonu(opis) => {
             if cfg.dzwiek_zapisu {
                 crate::dzwiek::zagraj_uwage();
             }
-            pokaz_dymek(app, "Problem z mikrofonem", &opis, true, false);
+            pokaz_dymek(app, "Problem z mikrofonem", &opis, crate::powiadomienie::Znak::Uwaga, false);
         }
         // Obraz z ekranu jest całkiem czarny: dźwięk ostrzeżenia i dymek; gdy wróci, krótki dymek bez dźwięku
         Zdarzenie::UwagaObrazu(Some(opis)) => {
             if cfg.dzwiek_zapisu {
                 crate::dzwiek::zagraj_uwage();
             }
-            pokaz_dymek(app, "Nagranie jest czarne", &opis, true, false);
+            pokaz_dymek(app, "Nagranie jest czarne", &opis, crate::powiadomienie::Znak::Uwaga, false);
         }
         Zdarzenie::UwagaObrazu(None) => {
-            pokaz_dymek(app, "Obraz znów się nagrywa", "Na nagrywanym ekranie znów coś widać", false, false);
+            pokaz_dymek(app, "Obraz znów się nagrywa", "Na nagrywanym ekranie znów coś widać", crate::powiadomienie::Znak::Ok, false);
         }
         Zdarzenie::Alarm(None) => {
             crate::powiadomienie::ukryj();
-            pokaz_dymek(app, "Nagrywanie znów działa", "Clipeon sam wznowił nagrywanie", false, false);
+            pokaz_dymek(app, "Nagrywanie znów działa", "Clipeon sam wznowił nagrywanie", crate::powiadomienie::Znak::Ok, false);
         }
         // Film: czerwona kropka = nagrywa się
         Zdarzenie::FilmStart => {
@@ -283,14 +278,14 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
                 let z = &cfg.skrot_znacznika;
                 opis.push_str(&wybierz(format!(", {z} dodaje znacznik"), format!(", {z} adds a marker")));
             }
-            pokaz_dymek(app, "Nagrywam film", &opis, true, false);
+            pokaz_dymek(app, "Nagrywam film", &opis, crate::powiadomienie::Znak::Nagrywa, false);
         }
         Zdarzenie::FilmKoniec(powod) => {
             let (tytul, opis) = match powod {
                 Some(p) => ("Film zakończony".to_string(), wybierz(format!("Powód: {p}. Zapisuję plik…"), format!("Reason: {p}. Saving the file…"))),
                 None => ("Koniec filmu".to_string(), "Zapisuję plik…".to_string()),
             };
-            pokaz_dymek(app, &tytul, &opis, false, false);
+            pokaz_dymek(app, &tytul, &opis, crate::powiadomienie::Znak::Ok, false);
         }
         Zdarzenie::FilmZapisany { plik, sekundy, czesci } => {
             let czesci_slowo = t("części");
@@ -303,7 +298,7 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
             let nazwa = plik.file_name().unwrap_or_default().to_string_lossy().into_owned();
             let opis = if czesci > 1 { wybierz(format!("{nazwa} (i {} kolejne części)", czesci - 1), format!("{nazwa} (and {} more parts)", czesci - 1)) } else { nazwa };
             let dl = dlugosc_slowami(sekundy);
-            pokaz_dymek(app, &wybierz(format!("Odzyskano przerwany film ({dl})"), format!("Recovered an interrupted film ({dl})")), &opis, false, true);
+            pokaz_dymek(app, &wybierz(format!("Odzyskano przerwany film ({dl})"), format!("Recovered an interrupted film ({dl})")), &opis, crate::powiadomienie::Znak::Ok, true);
             let _ = app.emit("film-zapisany", plik);
         }
         Zdarzenie::Znacznik(Some((nr, sekundy))) => {
@@ -311,8 +306,8 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
             pokaz_dymek(
                 app,
                 &wybierz(format!("Znacznik {nr}"), format!("Marker {nr}")),
-                &wybierz(format!("{m}:{s:02} filmu — skoczysz do niego w edytorze"), format!("{m}:{s:02} into the film — jump to it in the editor")),
-                false,
+                &format!("{m}:{s:02}"),
+                crate::powiadomienie::Znak::Ok,
                 false,
             );
         }
@@ -325,53 +320,53 @@ fn obsluz_zdarzenie(app: &AppHandle, z: Zdarzenie) {
                     format!("Markers work during a film — start one with {}", cfg.skrot_filmu),
                 )
             };
-            pokaz_dymek(app, "Nie nagrywasz filmu", &opis, false, false);
+            pokaz_dymek(app, "Nie nagrywasz filmu", &opis, crate::powiadomienie::Znak::Uwaga, false);
         }
         Zdarzenie::FilmZmniejszony { plik, przed, po } => {
             let gb = |b: u64| format!("{:.1} GB", b as f64 / 1e9).replace('.', ",");
             let nazwa = plik.file_name().unwrap_or_default().to_string_lossy().into_owned();
-            pokaz_dymek(app, &format!("{}: {} → {}", t("Film zmniejszony"), gb(przed), gb(po)), &nazwa, false, false);
+            pokaz_dymek(app, &format!("{}: {} → {}", t("Film zmniejszony"), gb(przed), gb(po)), &nazwa, crate::powiadomienie::Znak::Ok, false);
             let _ = app.emit("film-zmniejszony", plik);
         }
         Zdarzenie::FilmNiezmniejszony(e) => {
-            pokaz_dymek(app, "Film został w pełnej jakości", &wybierz(format!("Nie udało się go zmniejszyć: {e}"), format!("Couldn't shrink it: {e}")), true, false);
+            pokaz_dymek(app, "Film został w pełnej jakości", &wybierz(format!("Nie udało się go zmniejszyć: {e}"), format!("Couldn't shrink it: {e}")), crate::powiadomienie::Znak::Uwaga, false);
             let _ = app.emit("film-blad", format!("Film został w pełnej jakości: {e}"));
         }
         Zdarzenie::BladFilmu(e) => {
             if cfg.dzwiek_zapisu {
                 crate::dzwiek::zagraj_blad();
             }
-            pokaz_dymek(app, "Nie udało się nagrać filmu", &e, true, false);
+            pokaz_dymek(app, "Nie udało się nagrać filmu", &e, crate::powiadomienie::Znak::Blad, false);
             let _ = app.emit("film-blad", e);
         }
     }
 }
 
-/// Dymek w prawym górnym rogu nagrywanego monitora (w trybie Gra i Pulpit) — patrz powiadomienie.rs.
+/// Dymek u góry na środku nagrywanego monitora (w trybie Gra i Pulpit) — patrz powiadomienie.rs.
 /// `trwaly` = wisi do naprawy problemu, a kliknięcie otwiera okno Clipeona.
-fn pokaz_dymek(app: &AppHandle, tytul: &str, opis: &str, blad: bool, trwaly: bool) {
+fn pokaz_dymek(app: &AppHandle, tytul: &str, opis: &str, znak: crate::powiadomienie::Znak, trwaly: bool) {
     let klik: Option<Box<dyn FnOnce() + Send>> = if trwaly {
         let app = app.clone();
         Some(Box::new(move || pokaz_okno(&app, "klipy")))
     } else {
         None
     };
-    pokaz_dymek_z_klikiem(app, tytul, opis, blad, trwaly, klik);
+    pokaz_dymek_z_klikiem(app, tytul, opis, znak, trwaly, klik);
 }
 
 /// Windows zablokował ffmpeg (Smart App Control itp.): dymek wisi, a kliknięcie otwiera instrukcję,
 /// bo sam Clipeon nic tu nie poradzi. `trwaly` jak w `pokaz_dymek` (alarm wisi, błąd zapisu znika sam).
 fn pokaz_dymek_blokady(app: &AppHandle, tytul: &str, opis: &str, trwaly: bool) {
     let klik: Box<dyn FnOnce() + Send> = Box::new(|| crate::aktualizacje::otworz(crate::ffmpeg::POMOC_BLOKADY));
-    pokaz_dymek_z_klikiem(app, tytul, opis, true, trwaly, Some(klik));
+    pokaz_dymek_z_klikiem(app, tytul, opis, crate::powiadomienie::Znak::Blad, trwaly, Some(klik));
 }
 
 /// Dymek z własną akcją po kliknięciu (`klik` = None: kliknięcia przechodzą do gry).
-fn pokaz_dymek_z_klikiem(app: &AppHandle, tytul: &str, opis: &str, blad: bool, trwaly: bool, klik: Option<Box<dyn FnOnce() + Send>>) {
+fn pokaz_dymek_z_klikiem(app: &AppHandle, tytul: &str, opis: &str, znak: crate::powiadomienie::Znak, trwaly: bool, klik: Option<Box<dyn FnOnce() + Send>>) {
     crate::powiadomienie::zamow();
     let Some(miejsce) = miejsce_dymka(app) else { return };
     let (tytul, opis) = (t(tytul), t(opis));
-    std::thread::spawn(move || crate::powiadomienie::pokaz(miejsce, &tytul, &opis, blad, trwaly, klik, None));
+    std::thread::spawn(move || crate::powiadomienie::pokaz(miejsce, &tytul, &opis, znak, trwaly, klik, None));
 }
 
 /// Najdłużej, ile dymek po zapisie czeka na kadr z pliku; potem pokazuje się bez niego.
@@ -379,16 +374,14 @@ const CZEKANIE_NA_KADR: std::time::Duration = std::time::Duration::from_millis(2
 
 /// Co pokazuje dymek po zapisie.
 enum Dymek {
-    /// Klip: długość, gra i (na drogach przez RAM) kadr z chwili skrótu — wtedy dymek nie czyta pliku
+    /// Klip: długość i (na drogach przez RAM) kadr z chwili skrótu — wtedy dymek nie czyta pliku
     Klip(crate::rdzen::ZapisanyKlip),
     /// Film: długość całości (plik to tylko pierwsza część) i czy ma kilka części
     Film { sekundy: f64, czesci: bool },
 }
 
-/// Dymek po zapisie klipu albo filmu: kadr z długością, tytuł i nazwa gry (w trybie pulpitu „Pulpit”).
-/// Kadr klipu jest zwykle gotowy w pamięci; inaczej ffmpeg wyciąga go z pliku. `zapas` to opis na
-/// wypadek, gdyby kadru nie było — wtedy dymek jest samym tekstem; przy filmie z kilkoma częściami
-/// stoi też pod kadrem.
+/// Dymek po zapisie klipu albo filmu: kadr, tytuł i długość. Kadr klipu jest zwykle gotowy w pamięci;
+/// inaczej ffmpeg wyciąga go z pliku. `zapas` to opis na wypadek, gdyby kadru nie było.
 fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas: &str, dymek: Dymek, dzwiek: bool) {
     let zagraj = move || {
         if dzwiek {
@@ -404,7 +397,7 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
             Dymek::Klip(k) => k.kadr.as_ref().and_then(|mini| {
                 let mut piksele = Vec::new();
                 crate::rysunek_dymka::zmniejsz(mini, crate::rysunek_dymka::MINIATURA, (szer as u32, wys as u32), &mut piksele);
-                (!piksele.is_empty()).then(|| (crate::rysunek_dymka::piksele(&piksele), k.sekundy, k.gra.clone()))
+                (!piksele.is_empty()).then(|| (crate::rysunek_dymka::piksele(&piksele), k.sekundy))
             }),
             Dymek::Film { .. } => None,
         };
@@ -433,19 +426,13 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         if let Some(od) = od {
             crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie", od.elapsed().as_secs_f64()));
         }
-        let Some((piksele, sekundy, gra)) = kadr else {
-            return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, false, false, Some(klik), None);
+        let Some((piksele, sekundy)) = kadr else {
+            return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, crate::powiadomienie::Znak::Ok, false, Some(klik), None);
         };
-        let pulpit = plik.file_name().is_some_and(|n| n.to_string_lossy().starts_with("Clipeon_Pulpit_"));
-        let opis = match (film.is_some_and(|(_, czesci)| czesci), gra.is_empty(), pulpit) {
-            (true, _, _) => zapas,
-            (_, false, _) => gra,
-            (_, true, true) => t("Pulpit"),
-            (_, true, false) => String::new(),
-        };
-        let sekundy = film.map_or(sekundy, |(s, _)| s);
-        let kadr = crate::powiadomienie::Kadr { piksele, szer, wys, dlugosc: crate::powiadomienie::czas(sekundy) };
-        crate::powiadomienie::pokaz(miejsce, &tytul, &opis, false, false, Some(klik), Some(kadr));
+        // Obok tytułu sama długość (filmu — całości, bo plik to tylko pierwsza część)
+        let dlugosc = crate::powiadomienie::czas(film.map_or(sekundy, |(s, _)| s));
+        let kadr = crate::powiadomienie::Kadr { piksele, szer, wys };
+        crate::powiadomienie::pokaz(miejsce, &tytul, &dlugosc, crate::powiadomienie::Znak::Ok, false, Some(klik), Some(kadr));
     });
 }
 
@@ -466,7 +453,7 @@ fn klip_do_otwarcia() -> Option<std::path::PathBuf> {
     KLIP_Z_DYMKA.lock().ok()?.take()
 }
 
-/// Prawy górny róg nagrywanego monitora (albo głównego, gdy tamtego nie ma) — tam stają dymki.
+/// Nagrywany monitor (albo główny, gdy tamtego nie ma) — dymki stają u góry na jego środku.
 fn miejsce_dymka(app: &AppHandle) -> Option<crate::powiadomienie::Miejsce> {
     let cfg = app.try_state::<Rdzen>().map(|r| r.config()).unwrap_or_default();
     let monitor = cfg.aktywny_monitor().0;
@@ -476,6 +463,7 @@ fn miejsce_dymka(app: &AppHandle) -> Option<crate::powiadomienie::Miejsce> {
         .and_then(|l| l.into_iter().find(|m| !monitor.is_empty() && m.name().is_some_and(|n| *n == monitor)))
         .or_else(|| app.primary_monitor().ok().flatten())?;
     Some(crate::powiadomienie::Miejsce {
+        lewa: m.position().x,
         prawa: m.position().x + m.size().width as i32,
         gora: m.position().y,
         skala: m.scale_factor() as f32,
@@ -532,12 +520,12 @@ async fn sprawdz_aktualizacje_teraz(app: &AppHandle, w_tle: bool) -> Result<Opti
     wynik
 }
 
-/// Dymek „Nowa wersja Clipeona” z przyciskiem „Aktualizuj” i „×” (wisi 30 s albo do kliknięcia).
+/// Dymek „Nowa wersja …” z przyciskiem „Aktualizuj” i „×” (wisi 30 s albo do kliknięcia).
 fn przypomnij_o_aktualizacji(app: &AppHandle, wersja: &str) {
     crate::powiadomienie::zamow();
     let Some(miejsce) = miejsce_dymka(app) else { return };
-    let tytul = wybierz(format!("Nowa wersja Clipeona: {wersja}"), format!("New Clipeon version: {wersja}"));
-    let (opis, przycisk) = (t("Aktualizacja zajmie kilka sekund"), t("Aktualizuj"));
+    let tytul = wybierz(format!("Nowa wersja {wersja}"), format!("New version {wersja}"));
+    let przycisk = t("Aktualizuj");
     let a = app.clone();
     let klik: Box<dyn FnOnce(crate::powiadomienie::Wybor) + Send> = Box::new(move |wybor| match wybor {
         crate::powiadomienie::Wybor::Przycisk => {
@@ -549,7 +537,7 @@ fn przypomnij_o_aktualizacji(app: &AppHandle, wersja: &str) {
         crate::powiadomienie::Wybor::Zamknij => crate::dziennik::info("Przypomnienie o aktualizacji odłożone do jutra"),
         crate::powiadomienie::Wybor::Karta => pokaz_okno(&a, "klipy"),
     });
-    std::thread::spawn(move || crate::powiadomienie::pokaz_z_przyciskiem(miejsce, &tytul, &opis, &przycisk, 30.0, klik));
+    std::thread::spawn(move || crate::powiadomienie::pokaz_z_przyciskiem(miejsce, &tytul, "", &przycisk, 30.0, klik));
 }
 
 /// Pobiera i instaluje znalezioną wersję; menu zasobnika pokazuje, co się dzieje.
@@ -570,7 +558,7 @@ async fn zainstaluj_aktualizacje_teraz(app: &AppHandle) -> Result<(), String> {
             let _ = m.aktualizacja.set_text(tekst);
             let _ = m.aktualizacja.set_enabled(true);
         }
-        pokaz_dymek(app, "Aktualizacja się nie udała", e, true, false);
+        pokaz_dymek(app, "Aktualizacja się nie udała", e, crate::powiadomienie::Znak::Blad, false);
     }
     wynik
 }
@@ -755,6 +743,13 @@ fn usun_klip(rdzen: State<'_, Rdzen>, sciezka: PathBuf) -> Result<(), String> {
     klipy::usun(&klip)
 }
 
+/// „Zmień nazwę” w bibliotece; zwraca nową ścieżkę klipu.
+#[tauri::command]
+fn zmien_nazwe_klipu(rdzen: State<'_, Rdzen>, sciezka: PathBuf, nazwa: String) -> Result<PathBuf, String> {
+    let klip = klipy::sprawdz_sciezke(&rdzen.config().folder_klipow, &sciezka)?;
+    klipy::zmien_nazwe(&klip, &nazwa)
+}
+
 /// Gwiazdka przy klipie: ulubione klipy da się odfiltrować, a sprzątanie ich nie rusza.
 #[tauri::command]
 fn ustaw_ulubiony(rdzen: State<'_, Rdzen>, sciezka: PathBuf, ulubiony: bool) -> Result<(), String> {
@@ -791,7 +786,6 @@ fn przeciagnij(okno: tauri::WebviewWindow, rdzen: State<'_, Rdzen>, sciezka: Pat
         .unwrap_or_else(|| drag::Image::Raw(include_bytes!("../icons/icon.png").to_vec()));
     let (o, app) = (okno.clone(), okno.app_handle().clone());
     okno.run_on_main_thread(move || {
-        #[cfg(any(windows, target_os = "macos"))]
         let wynik = drag::start_drag(&o, drag::DragItem::Files(vec![klip]), obraz, move |wynik, _| {
             let opis = match wynik {
                 drag::DragResult::Dropped => "upuszczono",
@@ -801,11 +795,6 @@ fn przeciagnij(okno: tauri::WebviewWindow, rdzen: State<'_, Rdzen>, sciezka: Pat
             let _ = app.emit("przeciaganie-koniec", opis);
         }, Default::default());
         // Inne systemy (tylko sprawdzanie kompilacji): bez przeciągania
-        #[cfg(not(any(windows, target_os = "macos")))]
-        let wynik: Result<(), String> = {
-            let _ = (&o, klip, obraz, app);
-            Err("przeciąganie działa tylko na Windows i macOS".into())
-        };
         if let Err(e) = wynik {
             crate::dziennik::blad(&format!("Nie udało się rozpocząć przeciągania: {e}"));
         }
@@ -844,7 +833,6 @@ async fn fala_dzwieku(app: AppHandle, sciezka: PathBuf, nr: u32, kubelki: usize)
 
 /// Migracja z wersji 1.0 (nazwa „Clipper”): stary wpis autostartu wskazuje na stary program —
 /// usuwamy go i, jeśli był włączony, włączamy autostart Clipeona.
-#[cfg(windows)]
 fn przenies_autostart_z_clippera(app: &AppHandle) {
     const RUN: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
     let Ok(klucz) = windows_registry::CURRENT_USER.options().read().write().open(RUN) else { return };
@@ -981,12 +969,8 @@ pub fn uruchom() {
     let po_awarii = crate::odzyskiwanie::przy_starcie();
     crate::dziennik::info(&format!("Start Clipeona {}", crate::aktualizacje::WERSJA));
     // Windows nie spowalnia Clipeona w tle (oszczędzanie energii zaniżało tempo przechwytywania)
-    #[cfg(windows)]
     crate::ffmpeg::bez_dlawienia(unsafe { windows::Win32::System::Threading::GetCurrentProcess() });
     let budowa = tauri::Builder::default();
-    // macOS: globalne skróty przez wtyczkę (na Windows RegisterHotKey w skrot.rs)
-    #[cfg(target_os = "macos")]
-    let budowa = budowa.plugin(tauri_plugin_global_shortcut::Builder::new().build());
     budowa
         // Druga kopia programu tylko pokazuje okno pierwszej (skrót i enkoder są jedne)
         .plugin(tauri_plugin_single_instance::init(|app, _, _| pokaz_okno(app, "klipy")))
@@ -1022,6 +1006,7 @@ pub fn uruchom() {
             pokaz_w_folderze,
             kopiuj_klip,
             usun_klip,
+            zmien_nazwe_klipu,
             ustaw_ulubiony,
             zmienia_nagrywanie,
             otworz_folder,
@@ -1044,19 +1029,6 @@ pub fn uruchom() {
             blad_okna
         ])
         .setup(move |app| {
-            // macOS: program żyje na pasku menu (jak przy zegarze na Windows), bez ikony w Docku
-            #[cfg(target_os = "macos")]
-            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            #[cfg(target_os = "macos")]
-            {
-                crate::skrot::ustaw_aplikacje(app.handle().clone());
-                // Zgoda na nagrywanie ekranu: przy pierwszym starcie macOS pokazuje prośbę, potem odsyła do
-                // Ustawień systemowych (rdzeń pokaże wtedy instrukcję w oknie)
-                if !crate::sck::jest_zgoda() {
-                    crate::dziennik::info("macOS: brak zgody na nagrywanie ekranu — proszę o nią");
-                    crate::sck::popros_o_zgode();
-                }
-            }
             let (cfg, blad_cfg) = match Config::wczytaj() {
                 Ok(c) => (c, None),
                 Err(e) => (Config::default(), Some(e)),
@@ -1130,7 +1102,7 @@ pub fn uruchom() {
                                         Ok(None) => ("Masz najnowszą wersję".to_string(), format!("Clipeon {}", crate::aktualizacje::WERSJA)),
                                         Err(e) => ("Nie udało się sprawdzić".to_string(), e),
                                     };
-                                    pokaz_dymek(&app, &tytul, &opis, false, false);
+                                    pokaz_dymek(&app, &tytul, &opis, crate::powiadomienie::Znak::Ok, false);
                                 });
                             }
                         }
@@ -1183,7 +1155,6 @@ pub fn uruchom() {
                 }
             });
             if crate::config::PRZENIESIONO.load(std::sync::atomic::Ordering::SeqCst) {
-                #[cfg(windows)]
                 przenies_autostart_z_clippera(app.handle());
             }
             // Raz (przy pierwszym starcie) wyciągamy ikonę z ukrytych przy zegarze; jeśli użytkownik

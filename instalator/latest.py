@@ -1,4 +1,4 @@
-# latest.json dla automatycznych aktualizacji Tauri (Windows + Mac, gdy jest). Użycie:
+# latest.json dla automatycznych aktualizacji Tauri (Windows). Użycie:
 #   python3 instalator/latest.py <folder z plikami wydania> <właściciel/repozytorium>
 import datetime
 import json
@@ -19,10 +19,6 @@ def wpis(plik):
 platformy = {}
 for instalator in folder.glob("*-setup.exe"):
     platformy["windows-x86_64"] = platformy["windows-x86_64-nsis"] = wpis(instalator)
-for paczka in folder.glob("*.app.tar.gz"):
-    # Jedna aplikacja dla obu procesorów (universal)
-    for p in ("darwin-aarch64", "darwin-x86_64", "darwin-aarch64-app", "darwin-x86_64-app"):
-        platformy[p] = wpis(paczka)
 if "windows-x86_64" not in platformy:
     sys.exit("Brak instalatora dla Windows")
 

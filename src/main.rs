@@ -1,16 +1,15 @@
 // Clipeon: lekki "instant replay" — trzyma ostatnie N sekund gry w RAM i zapisuje je na skrót.
 // W wersji release bez okna konsoli (program żyje w zasobniku).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Na macOS część wspólnego kodu (drogi przechwytywania z Windows, karty graficzne) jest nieużywana
-#![cfg_attr(not(windows), allow(dead_code))]
+// Tylko Windows. Wersja na Maca (1.6.0) jest w historii gita (usunięta w 1.6.5).
+#[cfg(not(windows))]
+compile_error!("Clipeon działa tylko na Windows");
 
 mod aktualizacje;
 mod aplikacja;
-#[cfg_attr(not(windows), path = "macos/audio.rs")]
 mod audio;
 mod bufor;
 mod config;
-#[cfg_attr(not(windows), path = "macos/dda.rs")]
 mod dda;
 mod dziennik;
 mod dzwiek;
@@ -19,10 +18,8 @@ mod enkodery;
 mod ffmpeg;
 mod film;
 mod glos;
-#[cfg_attr(not(windows), path = "macos/gra.rs")]
 mod gra;
 mod ikona;
-#[cfg_attr(not(windows), path = "macos/ikony_gier.rs")]
 mod ikony_gier;
 mod jezyk;
 mod karty;
@@ -33,22 +30,15 @@ mod pamiec;
 mod png;
 mod pomiar;
 mod rozpoznawanie;
-#[cfg_attr(not(windows), path = "macos/powiadomienie.rs")]
 mod powiadomienie;
 mod rdzen;
 mod rysunek_dymka;
-#[cfg(not(windows))]
-#[path = "macos/sck.rs"]
-mod sck;
-#[cfg_attr(not(windows), path = "macos/schowek.rs")]
 mod schowek;
-#[cfg_attr(not(windows), path = "macos/skrot.rs")]
 mod skrot;
 mod sprzatanie;
 mod system;
 mod ulubione;
 mod wideo;
-#[cfg_attr(not(windows), path = "macos/zasobnik.rs")]
 mod zasobnik;
 mod zapis;
 
@@ -70,6 +60,5 @@ pub fn tekst_utf16(t: &[u16]) -> String {
 }
 
 fn main() {
-    system::przygotuj_foldery();
     aplikacja::uruchom();
 }
