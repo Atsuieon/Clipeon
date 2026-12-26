@@ -1,7 +1,7 @@
 // Clipeon: lekki "instant replay" — trzyma ostatnie N sekund gry w RAM i zapisuje je na skrót.
 // W wersji release bez okna konsoli (program żyje w zasobniku).
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-// Tylko Windows. Wersja na Maca (1.6.0) jest w historii gita (usunięta w 1.6.4).
+// Tylko Windows. Wersja na Maca (1.6.0) jest w historii gita (usunięta w 1.6.5).
 #[cfg(not(windows))]
 compile_error!("Clipeon działa tylko na Windows");
 

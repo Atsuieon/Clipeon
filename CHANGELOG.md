@@ -1,6 +1,6 @@
 # Zmiany
 
-## 1.6.4
+## 1.6.5
 
 - Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.
 - Czas do zniknięcia to zielone tło, które się kurczy.
@@ -12,6 +12,9 @@
 - Instalator ma zawsze ten sam FFmpeg (rzadziej blokowany przez antywirusy).
 - Lżejszy kod: usunięta wersja na Maca (zostaje 1.6.0).
 - ShareX i ok. 150 innych programów (narzędzia, launchery, komunikatory) nie są już brane za grę.
+
+## 1.6.4
+
 - Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
 - Wyłączanie Windows nie zapisuje już błędów dźwięku.
 
