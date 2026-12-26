@@ -6,6 +6,11 @@
 - Czas do zniknięcia to zielone tło, które się kurczy.
 - Błąd = czerwony, ostrzeżenie = żółty.
 
+## 1.6.4
+
+- Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
+- Wyłączanie Windows nie zapisuje już błędów dźwięku.
+
 ## 1.6.3
 
 - Brak RAM nie wywala już Clipeona. Pokazuje „Out of RAM” i wraca sam.

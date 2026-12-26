@@ -106,6 +106,7 @@ jobs:
           python3 instalator/latest.py wydanie "${{ github.repository }}" > wydanie/latest.json
           cat wydanie/latest.json
 
+          sha=$(sha256sum wydanie/*-setup.exe | cut -d' ' -f1)
           ffmpeg=$(head -1 pobrane/windows/ffmpeg-windows.txt | tr -d '\r\357\273\277')
           # Tylko zmiany z tej wersji (pierwsza sekcja „## ” w CHANGELOG.md)
           zmiany=$(awk '/^## /{n++} n==1' CHANGELOG.md)
@@ -114,6 +115,8 @@ jobs:
             echo
             echo "---"
             echo "Pobierz \`Clipeon_*_x64-setup.exe\` i uruchom. SmartScreen: *Więcej informacji → Uruchom mimo to*."
+            echo
+            echo "SHA-256: \`$sha\` · [VirusTotal](https://www.virustotal.com/gui/file/$sha)"
             echo
             echo "$ffmpeg (LGPL, [źródła](https://github.com/FFmpeg/FFmpeg/tree/release/8.1))."
           } > opis.md

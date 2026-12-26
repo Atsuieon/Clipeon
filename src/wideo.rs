@@ -564,6 +564,7 @@ pub fn uruchom(
             przeciazenie.clone(),
             p.ekran,
             tylko_gra,
+            p.nazwa_monitora.clone(),
         );
     }
 
@@ -627,6 +628,11 @@ fn czytaj_strumien(mut o: Odczyt) {
                 let _ = o.proces.zablokuj().wait();
                 if !o.stop.load(Ordering::SeqCst) {
                     std::thread::sleep(Duration::from_millis(100));
+                    if crate::system::zamykanie_systemu() {
+                        // Windows zamyka ffmpeg przy wyłączaniu komputera: enkoder jest w porządku
+                        crate::dziennik::info("Wideo: Windows się zamyka");
+                        return;
+                    }
                     let opis = o.ostatni_blad.zablokuj().clone();
                     crate::dziennik::blad(&format!("Wideo: ffmpeg przestał działać: {opis}"));
                     // Chwilowa utrata dostępu do ekranu (UAC, blokada) to nie wina enkodera. Tak samo
@@ -785,6 +791,7 @@ fn watek_taktujacy(
     przeciazenie: Arc<AtomicBool>,
     rozmiar: (u32, u32),
     mut tylko_gra: Option<crate::gra::TylkoGra>,
+    nazwa_monitora: String,
 ) {
     let okres = Duration::from_secs_f64(1.0 / fps as f64);
     let start = Instant::now();
@@ -799,7 +806,7 @@ fn watek_taktujacy(
             let czekanie = okres.mul_f64(CZEKANIE_NA_KLATKE);
             let mut zatrzymany = false;
             let sprawdzaj_co = (fps / SPRAWDZENIA_OBRAZU_NA_S).max(1);
-            let mut czarny_od: Option<Instant> = None;
+            let mut czern = Czern::default();
             while !stop.load(Ordering::SeqCst) {
                 let czekaj_do = Instant::now() + czekanie;
                 // „Nagrywaj tylko grę”: poza grą powtarzamy ostatnią klatkę gry (przyciemnioną)
@@ -831,8 +838,15 @@ fn watek_taktujacy(
                 }
                 if n.is_multiple_of(sprawdzaj_co) {
                     // Stojący obraz poza grą („Nagrywaj tylko grę”) to nasza przyciemniona klatka — nie oceniamy
-                    czarny_od = if zatrzymany || !klatka_czarna(&moja) { None } else { Some(czarny_od.unwrap_or_else(Instant::now)) };
-                    let ms = czarny_od.map_or(0, |t| (t.elapsed().as_millis() as u64).max(1));
+                    // Kursor nad czarnym obrazem to dalej czarny obraz (2026-12-23: gra dawała czerń, a ruchy
+                    // myszy co chwilę zerowały licznik — strażnik ostrzegał i nigdy nie robił restartu)
+                    let kursor = if zatrzymany { None } else { ekran::kursor_w_klatce(&nazwa_monitora, rozmiar) };
+                    let czarna = !zatrzymany && klatka_czarna(&moja, rozmiar.0, kursor);
+                    let bylo = czern.ms(Instant::now());
+                    let ms = czern.ocen(czarna, zatrzymany, Instant::now());
+                    if ms == 0 && bylo >= 5_000 && !zatrzymany {
+                        crate::dziennik::info(&format!("Obraz: znów coś widać ({})", opis_jasnego_pola(&moja, rozmiar.0)));
+                    }
                     statystyki.czarny_ms.store(ms, Ordering::Relaxed);
                     dolicz(&statystyki.sprawdzenia_obrazu, 1);
                     // Kadr do dymka: liczymy poza blokadą, pod blokadą tylko zamiana buforów
@@ -883,10 +897,72 @@ const SPRAWDZENIA_OBRAZU_NA_S: u32 = 2;
 
 /// Czy klatka BGRA jest całkiem czarna: każdy kanał koloru każdego piksela ≤ 3. Tak wygląda obraz,
 /// gdy Windows oddaje puste klatki (2026-11-23: sesja od startu komputera nagrała 9 h czerni, a enkoder
-/// pracował normalnie). Sprawdzamy każdy piksel, bo czarny ekran ładowania z małym kręciołkiem albo
-/// kursorem to już nie awaria. Kanał alfa pomijamy (bywa 0 albo 255).
-pub(crate) fn klatka_czarna(piksele: &[u8]) -> bool {
-    piksele.chunks_exact(4).all(|p| u32::from_le_bytes([p[0], p[1], p[2], p[3]]) & 0x00FC_FCFC == 0)
+/// pracował normalnie). Sprawdzamy każdy piksel, bo czarny ekran ładowania z małym kręciołkiem to już
+/// nie awaria. Pomijamy tylko pole kursora (`kursor` = jego pozycja w klatce): sam kursor na czerni
+/// to dalej czerń. Kanał alfa pomijamy (bywa 0 albo 255).
+pub(crate) fn klatka_czarna(piksele: &[u8], szerokosc: u32, kursor: Option<(i32, i32)>) -> bool {
+    let w = szerokosc.max(1) as usize;
+    piksele.chunks_exact(4).enumerate().all(|(i, p)| {
+        u32::from_le_bytes([p[0], p[1], p[2], p[3]]) & 0x00FC_FCFC == 0
+            || kursor.is_some_and(|k| przy_kursorze(((i % w) as i32, (i / w) as i32), k))
+    })
+}
+
+/// Pole kursora: od pozycji (punkt aktywny) `KURSOR_PRZED` w lewo/w górę i `KURSOR_ZA` w prawo/w dół —
+/// mieści duże kursory (do 256 px) z punktem aktywnym w środku (celownik, I-beam).
+const KURSOR_PRZED: i32 = 64;
+const KURSOR_ZA: i32 = 256;
+
+fn przy_kursorze((x, y): (i32, i32), (kx, ky): (i32, i32)) -> bool {
+    x >= kx - KURSOR_PRZED && x < kx + KURSOR_ZA && y >= ky - KURSOR_PRZED && y < ky + KURSOR_ZA
+}
+
+/// Ile czasu obraz musi być widoczny bez przerwy, żeby czerń się skończyła. Pojedyncza jasna klatka
+/// (powiadomienie, nakładka, mignięcie) nie zeruje licznika — inaczej strażnik nigdy nie dochodzi do restartu.
+const WIDAC_PO: Duration = Duration::from_secs(2);
+
+/// Od kiedy obraz jest czarny, z tolerancją na krótkie jasne chwile (patrz `WIDAC_PO`).
+#[derive(Default)]
+struct Czern {
+    od: Option<Instant>,
+    widac_od: Option<Instant>,
+}
+
+impl Czern {
+    /// Ocena kolejnej klatki; zwraca, od ilu ms obraz jest czarny (0 = coś na nim widać).
+    /// `zatrzymany` (nasza przyciemniona klatka poza grą) od razu kończy czerń.
+    fn ocen(&mut self, czarna: bool, zatrzymany: bool, teraz: Instant) -> u64 {
+        if zatrzymany {
+            *self = Czern::default();
+        } else if czarna {
+            self.widac_od = None;
+            self.od.get_or_insert(teraz);
+        } else if self.od.is_some() && teraz.duration_since(*self.widac_od.get_or_insert(teraz)) >= WIDAC_PO {
+            *self = Czern::default();
+        }
+        self.ms(teraz)
+    }
+
+    fn ms(&self, teraz: Instant) -> u64 {
+        self.od.map_or(0, |t| (teraz.duration_since(t).as_millis() as u64).max(1))
+    }
+}
+
+/// Do dziennika: gdzie na klatce są jasne piksele (żeby było widać, co przerwało czerń).
+fn opis_jasnego_pola(piksele: &[u8], szerokosc: u32) -> String {
+    let w = szerokosc.max(1) as usize;
+    let (mut x0, mut y0, mut x1, mut y1, mut n) = (usize::MAX, usize::MAX, 0, 0, 0u64);
+    for (i, p) in piksele.chunks_exact(4).enumerate() {
+        if u32::from_le_bytes([p[0], p[1], p[2], p[3]]) & 0x00FC_FCFC != 0 {
+            let (x, y) = (i % w, i / w);
+            (x0, y0, x1, y1) = (x0.min(x), y0.min(y), x1.max(x), y1.max(y));
+            n += 1;
+        }
+    }
+    if n == 0 {
+        return "klatka czarna".into();
+    }
+    format!("{n} jasnych pikseli w polu {}×{} od {x0},{y0}", x1 - x0 + 1, y1 - y0 + 1)
 }
 
 /// Przyciemnia klatkę BGRA do ok. 40% jasności — znak w nagraniu, że w tym miejscu gra była schowana.
@@ -1051,15 +1127,52 @@ mod testy {
     #[test]
     fn czarna_klatka() {
         // Puste klatki z Windows: same zera, alfa bez znaczenia
-        assert!(klatka_czarna(&[0u8; 16]));
-        assert!(klatka_czarna(&[0, 0, 0, 255, 3, 3, 3, 0]));
-        // Jeden jaśniejszy piksel (kursor, kręciołek ładowania) = obraz jest
+        assert!(klatka_czarna(&[0u8; 16], 4, None));
+        assert!(klatka_czarna(&[0, 0, 0, 255, 3, 3, 3, 0], 2, None));
+        // Jeden jaśniejszy piksel (kręciołek ładowania) = obraz jest
         let mut k = vec![0u8; 1920 * 1080 * 4];
-        assert!(klatka_czarna(&k));
-        k[1000 * 1920 * 4 + 2] = 4; // czerwony kanał jednego piksela
-        assert!(!klatka_czarna(&k));
+        assert!(klatka_czarna(&k, 1920, None));
+        let piksel = (1000 * 1920 + 300) * 4;
+        k[piksel + 2] = 4; // czerwony kanał jednego piksela (x 300, y 1000)
+        assert!(!klatka_czarna(&k, 1920, None));
+        // ...chyba że to kursor: jego pole się pomija
+        assert!(klatka_czarna(&k, 1920, Some((290, 990))));
+        assert!(klatka_czarna(&k, 1920, Some((340, 1040))));
+        assert!(!klatka_czarna(&k, 1920, Some((800, 990))));
+        assert!(!klatka_czarna(&k, 1920, Some((290, 400))));
         // Ciemna scena gry to nie czerń
-        assert!(!klatka_czarna(&[8, 8, 8, 255]));
+        assert!(!klatka_czarna(&[8, 8, 8, 255], 1, None));
+    }
+
+    #[test]
+    fn krotkie_jasne_chwile_nie_koncza_czerni() {
+        let t0 = Instant::now();
+        let ms = |s: f64| t0 + Duration::from_secs_f64(s);
+        let mut c = Czern::default();
+        assert_eq!(c.ocen(false, false, ms(0.0)), 0);
+        assert_eq!(c.ocen(true, false, ms(0.5)), 1);
+        assert_eq!(c.ocen(true, false, ms(5.5)), 5000);
+        // Mignięcie (powiadomienie, nakładka): czerń trwa dalej
+        assert_eq!(c.ocen(false, false, ms(6.0)), 5500);
+        assert_eq!(c.ocen(false, false, ms(7.5)), 7000);
+        assert_eq!(c.ocen(true, false, ms(8.0)), 7500);
+        assert_eq!(c.ocen(false, false, ms(8.5)), 8000);
+        assert_eq!(c.ocen(true, false, ms(20.5)), 20_000);
+        // Obraz widać 2 s bez przerwy: koniec czerni
+        assert_eq!(c.ocen(false, false, ms(21.0)), 20_500);
+        assert_eq!(c.ocen(false, false, ms(23.0)), 0);
+        assert_eq!(c.ocen(true, false, ms(23.5)), 1);
+        // Stojąca klatka poza grą („Nagrywaj tylko grę”) od razu kończy czerń
+        assert_eq!(c.ocen(true, true, ms(30.0)), 0);
+    }
+
+    #[test]
+    fn jasne_pole_do_dziennika() {
+        let mut k = vec![0u8; 8 * 4 * 4];
+        assert_eq!(opis_jasnego_pola(&k, 8), "klatka czarna");
+        k[(8 + 2) * 4] = 255;
+        k[(2 * 8 + 4) * 4 + 1] = 255;
+        assert_eq!(opis_jasnego_pola(&k, 8), "2 jasnych pikseli w polu 3×2 od 2,1");
     }
 
     #[test]

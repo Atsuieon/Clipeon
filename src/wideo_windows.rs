@@ -216,3 +216,30 @@ pub(super) fn uruchom_przechwyt(
     let sterowanie = Przechwyt::start_free_threaded(ustawienia)?;
     Ok((sterowanie, wspolna))
 }
+
+/// Pozycja kursora w klatce nagrywanego monitora (klatka `rozmiar` = cały monitor), albo None, gdy kursor
+/// jest na innym monitorze.
+pub(super) fn kursor_w_klatce(nazwa_monitora: &str, (w, h): (u32, u32)) -> Option<(i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONULL, MONITORINFOEXW, MonitorFromPoint};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut k = POINT::default();
+        GetCursorPos(&mut k).ok()?;
+        let uchwyt = MonitorFromPoint(k, MONITOR_DEFAULTTONULL);
+        if uchwyt.is_invalid() {
+            return None;
+        }
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(uchwyt, &mut info as *mut _ as *mut _).as_bool() {
+            return None;
+        }
+        if !crate::tekst_utf16(&info.szDevice).eq_ignore_ascii_case(nazwa_monitora) {
+            return None;
+        }
+        let r = info.monitorInfo.rcMonitor;
+        let (mw, mh) = ((r.right - r.left).max(1) as i64, (r.bottom - r.top).max(1) as i64);
+        Some((((k.x - r.left) as i64 * w as i64 / mw) as i32, ((k.y - r.top) as i64 * h as i64 / mh) as i32))
+    }
+}

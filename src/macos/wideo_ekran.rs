@@ -250,3 +250,8 @@ mod testy {
         assert_eq!(rozmiar_nagrania((1511, 981)), (1510, 980));
     }
 }
+
+/// Pozycja kursora w klatce — na macOS ScreenCaptureKit nie oceniamy jej (czerń liczona bez wyjątków).
+pub(super) fn kursor_w_klatce(_nazwa_monitora: &str, _rozmiar: (u32, u32)) -> Option<(i32, i32)> {
+    None
+}
