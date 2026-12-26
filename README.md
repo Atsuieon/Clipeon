@@ -11,6 +11,16 @@
   <a href="https://github.com/Atsuieon/Clipeon/releases/latest"><img alt="Version" src="https://img.shields.io/github/v/release/Atsuieon/Clipeon?style=for-the-badge&label=version&labelColor=000000&color=1f1f1f"></a>
 </p>
 
+> [!WARNING]
+> ## Windows may say Clipeon is a virus. It isn't.
+> Clipeon has no code signing certificate yet (in progress), so SmartScreen shows **"Windows protected your PC"** for every new download.
+>
+> **Click "More info" → "Run anyway".**
+>
+> The installer is built by GitHub Actions straight from the code in this repo. Check it yourself: [VirusTotal scan of 1.6.3](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78) (new releases link their own scan).
+
+<p align="center"><a href="https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78"><img alt="VirusTotal scan" src="https://img.shields.io/badge/VirusTotal-scan-ffffff?style=for-the-badge&logo=virustotal&logoColor=white&labelColor=000000&color=1f1f1f"></a></p>
+
 <p align="center"><a href="https://ko-fi.com/L4Q62AQ99P"><img src="https://ko-fi.com/img/githubbutton_sm.svg" alt="Support Clipeon on Ko-fi"></a></p>
 
 <p align="center"><a href="#po-polsku">po polsku — niżej</a></p>
@@ -58,8 +68,8 @@
 <details>
 <summary><b>Windows says "Windows protected your PC".</b></summary>
 
-The installer isn't signed with a paid certificate, so SmartScreen doesn't know it. Click **More info → Run anyway**.
-The installer is built automatically from the code in this repository.
+No code signing certificate yet, so SmartScreen doesn't know Clipeon. Click **More info → Run anyway**.
+The installer is built automatically from the code in this repository. [VirusTotal scan](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78).
 </details>
 
 <details>
@@ -120,6 +130,15 @@ Clipeon is free and will stay that way — no ads and no paid features. If it's 
 
 [![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/L4Q62AQ99P)
 
+## Star history
+
+<a href="https://star-history.com/#Atsuieon/Clipeon&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Atsuieon/Clipeon&type=Date&theme=dark">
+    <img alt="Star history" src="https://api.star-history.com/svg?repos=Atsuieon/Clipeon&type=Date">
+  </picture>
+</a>
+
 ## License
 
 [MIT](LICENSE) © 2026 Atsuieon. FFmpeg in the installer: LGPL 2.1+ — see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
@@ -136,10 +155,13 @@ Obraz przechwytuje i koduje karta graficzna (AMD / NVIDIA / Intel). Do tego tryb
 edytor (przycinanie, kadrowanie, zmniejszanie pod Discorda, GIF / WebP), przeciąganie i kopiowanie klipów do innych programów
 oraz „Nagrywaj tylko grę”, które po Alt+Tab zatrzymuje obraz na ostatniej klatce gry. Windows 10 2004+ / 11.
 
+> [!WARNING]
+> **Windows może uznać Clipeona za wirusa — to nie wirus.** Program nie ma jeszcze certyfikatu podpisu (w trakcie), więc SmartScreen pokazuje **„System Windows ochronił ten komputer”**.
+> Kliknij **Więcej informacji → Uruchom mimo to**. [Skan VirusTotal](https://www.virustotal.com/gui/file/54e6d2c4609cb8a5d4d40dc791c01d464fc480948872f8fd415d610864800f78).
+
 **Jak zacząć:** pobierz instalator z [najnowszego wydania](https://github.com/Atsuieon/Clipeon/releases/latest), zainstaluj i graj — Clipeon działa w tle przy zegarze (zielona kropka = nagrywa).
 Klik w ikonę otwiera bibliotekę klipów, a język zmienisz w Ustawienia → System → Język.
 
-- **„System Windows ochronił ten komputer”** — instalator nie jest podpisany płatnym certyfikatem: **Więcej informacji → Uruchom mimo to**.
 - **„Windows zablokował ffmpeg” / „Zasady kontroli aplikacji zablokowały ten plik”** — to Smart App Control w Windows 11; co zrobić: [Windows blokuje ffmpeg](docs/windows-blokuje-ffmpeg.md).
 - **Gdzie są klipy?** — w `Wideo\Clipeon`, w podfolderze z miesiącem. Odinstalowanie nie usuwa klipów.
 - **Błąd?** — Ustawienia → Zaawansowane → **Kopiuj diagnostykę** i wklej do [zgłoszenia](https://github.com/Atsuieon/Clipeon/issues/new/choose).
