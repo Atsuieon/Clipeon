@@ -1,13 +1,10 @@
 # Zmiany
 
-## 1.6.5
+## 1.6.4
 
 - Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.
 - Czas do zniknięcia to zielone tło, które się kurczy.
 - Błąd = czerwony, ostrzeżenie = żółty.
-
-## 1.6.4
-
 - Czarny obraz: restart działa też, gdy po czarnym ekranie rusza się kursor.
 - Wyłączanie Windows nie zapisuje już błędów dźwięku.
 
