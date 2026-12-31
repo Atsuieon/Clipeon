@@ -156,7 +156,7 @@ impl Sklad<'_> {
     /// drugi raz, jak robi `+faststart`. Gdy miks nie wyjdzie w `LIMIT_MIKSU`, filtr amix w tym samym
     /// ffmpeg (wolniej, ale bez czekania na zawieszony proces). Zwraca czas kodowania miksu.
     fn zloz(&self, szybko: bool) -> Result<f64, String> {
-        let mut cmd = crate::ffmpeg::komenda();
+        let mut cmd = crate::ffmpeg::komenda_pilna();
         cmd.args(["-hide_banner", "-loglevel", "error", "-n"])
             .args(["-fflags", "+genpts", "-f", self.format_wideo, "-framerate", &self.fps.to_string(), "-i", "-"]);
         for w in self.wejscia {
@@ -201,7 +201,7 @@ impl Sklad<'_> {
     }
 
     fn uruchom(&self, mut cmd: std::process::Command) -> Result<(), String> {
-        let mut ffmpeg = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
+        let mut ffmpeg = crate::ffmpeg::uruchom_pilnie(&mut cmd).map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
         let mut wejscie = ffmpeg.stdin.take().ok_or("brak wejścia ffmpeg")?;
         let wyslano = self.wideo.iter().try_for_each(|p| wejscie.write_all(&p.dane));
         drop(wejscie);

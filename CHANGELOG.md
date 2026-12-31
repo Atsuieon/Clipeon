@@ -1,5 +1,12 @@
 # Zmiany
 
+## 1.6.6
+
+- Szybszy zapis klipu w czasie gry: ffmpeg zapisu ma wyższy priorytet i Windows go nie dławi.
+- Gra na pełnym ekranie: dymek bez kadru, od razu.
+- Dźwięk zapisu gra od razu, nie czeka na kadr.
+- Lista klipów odświeża się dopiero, gdy okno widać.
+
 ## 1.6.5
 
 - Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.

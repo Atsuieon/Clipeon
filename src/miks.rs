@@ -141,7 +141,7 @@ impl Kawalek {
         // Ze wszystkich ścieżek odcinamy tyle samo ramek z przodu, więc wszystko przesuwa się o ten sam czas.
         let pominiete = pominiete_ramki(start, wejscia);
         let mut pliki = Vec::new();
-        let mut cmd = crate::ffmpeg::komenda();
+        let mut cmd = crate::ffmpeg::komenda_pilna();
         cmd.args(["-hide_banner", "-loglevel", "error", "-nostdin"]);
         for (i, w) in wejscia.iter().enumerate() {
             let ramki = ramki_adts(&w.dane).ok_or("uszkodzona ścieżka dźwięku")?;
@@ -171,7 +171,7 @@ impl Kawalek {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let mut proces = match cmd.spawn() {
+        let mut proces = match crate::ffmpeg::uruchom_pilnie(&mut cmd) {
             Ok(p) => p,
             Err(e) => {
                 pliki.iter().for_each(|p| drop(std::fs::remove_file(p)));
