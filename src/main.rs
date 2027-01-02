@@ -25,6 +25,7 @@ mod jezyk;
 mod karty;
 mod klipy;
 mod miks;
+mod mikser;
 mod odzyskiwanie;
 mod pamiec;
 mod png;

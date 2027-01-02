@@ -27,6 +27,7 @@ const JAKOSC: &str = "1.3";
 
 /// Ścieżka wejściowa miksu: plik ADTS (cały, dla ffmpeg składającego plik), te same ramki w pamięci
 /// i przesunięcie względem pierwszej klatki obrazu (sekundy).
+#[derive(Clone)]
 pub struct Wejscie {
     pub plik: PathBuf,
     pub przesuniecie: f64,

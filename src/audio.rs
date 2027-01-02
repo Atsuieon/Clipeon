@@ -181,6 +181,80 @@ impl Drop for Audio {
     }
 }
 
+/// Dokąd idzie nagrana ścieżka: bufor z ramkami AAC i (gdy ścieżek jest kilka) stół miksu na żywo.
+pub struct Sciezka {
+    pub bufor: WspolnyBufor,
+    pub miks: Option<crate::mikser::Ujscie>,
+}
+
+/// Miks na żywo (ścieżka „Wszystko razem”): co 20 ms koduje to, co jest gotowe na stole miksu, do
+/// bufora `bufor`. Zniszczenie go kończy wątek i enkoder.
+pub struct Miks {
+    stol: Arc<Mutex<crate::mikser::Stol>>,
+    stop: Arc<AtomicBool>,
+}
+
+impl Drop for Miks {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+    }
+}
+
+impl Miks {
+    /// Czy miks ma wszystkie ścieżki (któraś nagrywa w innym formacie = nie).
+    pub fn pelny(&self) -> bool {
+        self.stol.zablokuj().pelny()
+    }
+
+    /// Zapis klipu: miks ma od razu dogonić ścieżki (patrz `Stol::pospiesz`).
+    pub fn pospiesz(&self) {
+        self.stol.zablokuj().pospiesz();
+    }
+
+    /// Wejście na stół dla kolejnej ścieżki nagrywania.
+    pub fn ujscie(&self) -> crate::mikser::Ujscie {
+        crate::mikser::Ujscie::nowe(&self.stol)
+    }
+}
+
+pub fn uruchom_miks(bitrate_kbps: u32, bufor: WspolnyBufor) -> Miks {
+    let stol = Arc::new(Mutex::new(crate::mikser::Stol::default()));
+    let stop = Arc::new(AtomicBool::new(false));
+    let (stol_watku, stop_watku) = (stol.clone(), stop.clone());
+    std::thread::spawn(move || {
+        let mut koder: Option<Koder> = None;
+        // Po nieudanym uruchomieniu enkodera czekamy chwilę (ffmpeg zablokowany, brak pamięci)
+        let mut przerwa_do = Instant::now();
+        let mut zgloszono = false;
+        while !stop_watku.load(Ordering::SeqCst) {
+            std::thread::sleep(Duration::from_millis(20));
+            let Some((od, bajty)) = stol_watku.zablokuj().wydaj(Instant::now()) else { continue };
+            if koder.is_none() && Instant::now() >= przerwa_do {
+                // Czas pierwszej ramki = czas pierwszej próbki na stole, jak w zwykłych ścieżkach
+                match Koder::uruchom_od("miks", STALY_FORMAT, bitrate_kbps, &bufor, crate::mikser::czas(od), None) {
+                    Ok(k) => koder = Some(k),
+                    Err(e) => {
+                        if !zgloszono {
+                            crate::dziennik::info(&format!("Miks na żywo nie ruszył ({e}) — klipy miksują się przy zapisie"));
+                            zgloszono = true;
+                        }
+                        przerwa_do = Instant::now() + Duration::from_secs(5);
+                    }
+                }
+            }
+            // Bez działającego enkodera ten kawałek przepada: nowy enkoder zacznie od dalszej próbki,
+            // a zapis klipu, który nie ma całego miksu, miksuje po staremu
+            if let Some(k) = koder.as_mut()
+                && k.wejscie.write_all(&bajty).is_err()
+            {
+                koder = None;
+                przerwa_do = Instant::now() + Duration::from_secs(1);
+            }
+        }
+    });
+    Miks { stol, stop }
+}
+
 /// W jakim stanie jest wątek nagrywania między sesjami przechwytywania.
 enum Faza {
     /// Nagrywa albo dopiero startuje
@@ -201,7 +275,7 @@ pub fn uruchom(
     zrodlo: Zrodlo,
     wybrane: String,
     bitrate_kbps: u32,
-    bufor: WspolnyBufor,
+    bufor: Sciezka,
     cel: CelDzwieku,
     zglos: impl Fn(Zgloszenie) + Send + 'static,
 ) -> Audio {
@@ -352,7 +426,30 @@ struct Koder {
 }
 
 impl Koder {
-    fn uruchom(zrodlo: Zrodlo, format: Format, bitrate_kbps: u32, bufor: &WspolnyBufor) -> Result<Koder, Blad> {
+    fn uruchom(zrodlo: Zrodlo, format: Format, bitrate_kbps: u32, bufor: &Sciezka) -> Result<Koder, Blad> {
+        let opis = match zrodlo {
+            Zrodlo::Mikrofon => "mikrofon",
+            Zrodlo::Reszta => "Discord i reszta",
+            _ => "dźwięk gry",
+        };
+        println!("Dźwięk ({}): {} Hz, {} kan., {} bit -> AAC {bitrate_kbps} kb/s", zrodlo.nazwa(), format.czestotliwosc, format.kanaly, format.bity);
+        // Na stół miksu trafia tylko dźwięk w formacie stołu (48 kHz, stereo, 16 bit)
+        let miks = bufor.miks.clone().filter(|_| format == STALY_FORMAT);
+        if let (Some(m), None) = (&bufor.miks, &miks) {
+            m.bez_tej_sciezki();
+        }
+        Koder::uruchom_od(opis, format, bitrate_kbps, &bufor.bufor, teraz_100ns(), miks)
+    }
+
+    /// Enkoder, którego pierwsza próbka ma czas `t0` (QPC, 100 ns); `miks` = kopia próbek na stół miksu.
+    fn uruchom_od(
+        opis: &'static str,
+        format: Format,
+        bitrate_kbps: u32,
+        bufor: &WspolnyBufor,
+        t0: i64,
+        miks: Option<crate::mikser::Ujscie>,
+    ) -> Result<Koder, Blad> {
         let Format { czestotliwosc, kanaly, bity } = format;
         // Format miksera to prawie zawsze float32; 16/24-bit PCM też obsługujemy
         let format_ff = match bity {
@@ -361,7 +458,6 @@ impl Koder {
             24 => "s24le",
             b => return Err(Blad::Inny(format!("nieobsługiwany format miksera: {b} bitów"))),
         };
-        println!("Dźwięk ({}): {czestotliwosc} Hz, {kanaly} kan., {bity} bit -> AAC {bitrate_kbps} kb/s", zrodlo.nazwa());
 
         let mut ffmpeg = crate::ffmpeg::uruchom_nagrywanie(
             crate::ffmpeg::komenda_nagrywania()
@@ -370,16 +466,11 @@ impl Koder {
                 .args(["-c:a", "aac", "-b:a", &format!("{bitrate_kbps}k"), "-ac", "2", "-f", "adts", "-"])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::piped()),
-            match zrodlo {
-                Zrodlo::Mikrofon => "mikrofon",
-                Zrodlo::Reszta => "Discord i reszta",
-                _ => "dźwięk gry",
-            },
+            opis,
         )
         .map_err(|e| Blad::Inny(crate::ffmpeg::blad_uruchomienia(&e)))?;
         let wejscie = ffmpeg.stdin.take().unwrap();
         let mut wyjscie = ffmpeg.stdout.take().unwrap();
-        let t0 = teraz_100ns();
 
         // Wątek czytający ramki ADTS. Ramka k zaczyna się w próbce k*1024, ale enkoder AAC
         // dokleja na początku 1024 próbki rozbiegu, więc odejmujemy jedną ramkę.
@@ -416,12 +507,12 @@ impl Koder {
         });
 
         let bajtow_na_probke = (bity as usize / 8) * kanaly as usize;
-        let zegar = Zegar { t0, czestotliwosc: czestotliwosc as i64, wyslane: 0, bajtow_na_probke };
+        let zegar = Zegar { t0, czestotliwosc: czestotliwosc as i64, wyslane: 0, bajtow_na_probke, miks };
         Ok(Koder { format, ffmpeg, wejscie, czytnik: Some(czytnik), zegar })
     }
 
     /// Enkoder z poprzedniej sesji, jeśli ma ten sam format; inaczej nowy.
-    fn dla<'a>(koder: &'a mut Option<Koder>, zrodlo: Zrodlo, format: Format, bitrate_kbps: u32, bufor: &WspolnyBufor) -> Result<&'a mut Koder, Blad> {
+    fn dla<'a>(koder: &'a mut Option<Koder>, zrodlo: Zrodlo, format: Format, bitrate_kbps: u32, bufor: &Sciezka) -> Result<&'a mut Koder, Blad> {
         Ok(match koder.take().filter(|k| k.format == format) {
             Some(k) => koder.insert(k),
             None => koder.insert(Koder::uruchom(zrodlo, format, bitrate_kbps, bufor)?),
@@ -465,7 +556,7 @@ fn sesja(
     zrodlo: Zrodlo,
     wybrane: &str,
     bitrate_kbps: u32,
-    bufor: &WspolnyBufor,
+    bufor: &Sciezka,
     stop: &AtomicBool,
     koder: &mut Option<Koder>,
     ruszylo: &mut dyn FnMut(),
@@ -904,7 +995,7 @@ fn sesja_procesu(
     zrodlo: Zrodlo,
     cel: &CelDzwieku,
     bitrate_kbps: u32,
-    bufor: &WspolnyBufor,
+    bufor: &Sciezka,
     stop: &AtomicBool,
     koder: &mut Option<Koder>,
     ruszylo: &mut dyn FnMut(),
@@ -946,7 +1037,7 @@ fn sesja_ciszy(
     cel: &CelDzwieku,
     gra: Option<u32>,
     bitrate_kbps: u32,
-    bufor: &WspolnyBufor,
+    bufor: &Sciezka,
     stop: &AtomicBool,
     koder: &mut Option<Koder>,
     ruszylo: &mut dyn FnMut(),
@@ -1041,6 +1132,8 @@ struct Zegar {
     /// Ile próbek (na kanał) już poszło do ffmpeg
     wyslane: i64,
     bajtow_na_probke: usize,
+    /// Kopia próbek na stół miksu na żywo (tylko w formacie stołu)
+    miks: Option<crate::mikser::Ujscie>,
 }
 
 impl Zegar {
@@ -1048,10 +1141,18 @@ impl Zegar {
         (czas - self.t0) * self.czestotliwosc / 10_000_000
     }
 
+    /// Te same próbki na stół miksu: od bieżącej pozycji zegara (przed doliczeniem `ile`).
+    fn na_stol(&self, ile: i64, probki: Option<&[u8]>) {
+        if let Some(m) = &self.miks {
+            m.dodaj(crate::mikser::probka(self.t0) + self.wyslane, ile, probki);
+        }
+    }
+
     fn zera(&mut self, wejscie: &mut impl Write, ile: i64) -> std::io::Result<()> {
         // Cisza idzie co ~100 ms — kawałkami ze stałego bufora zamiast nowej tablicy za każdym razem
         static ZERA: [u8; 16 * 1024] = [0; 16 * 1024];
         if ile > 0 {
+            self.na_stol(ile, None);
             let mut bajty = ile as usize * self.bajtow_na_probke;
             while bajty > 0 {
                 let n = bajty.min(ZERA.len());
@@ -1083,7 +1184,9 @@ impl Zegar {
         let reszta = ramek - pomin;
         match probki {
             Some(p) => {
-                wejscie.write_all(&p[pomin as usize * self.bajtow_na_probke..])?;
+                let p = &p[pomin as usize * self.bajtow_na_probke..];
+                self.na_stol(reszta, Some(p));
+                wejscie.write_all(p)?;
                 self.wyslane += reszta;
             }
             None => self.zera(wejscie, reszta)?,
@@ -1195,7 +1298,7 @@ mod testy {
 
     /// Zegar 48 kHz, stereo 16 bit (4 bajty na próbkę), start w zerze
     fn zegar() -> Zegar {
-        Zegar { t0: 0, czestotliwosc: 48_000, wyslane: 0, bajtow_na_probke: 4 }
+        Zegar { t0: 0, czestotliwosc: 48_000, wyslane: 0, bajtow_na_probke: 4, miks: None }
     }
 
     /// Czas QPC (100 ns) dla milisekundy

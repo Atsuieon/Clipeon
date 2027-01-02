@@ -2,6 +2,7 @@
 
 ## 1.6.6
 
+- Zapis klipu bez 5-sekundowych przestojów: ścieżka „Wszystko razem” miksuje się w trakcie nagrywania, zapis tylko składa plik.
 - Szybszy zapis klipu w czasie gry: ffmpeg zapisu ma wyższy priorytet i Windows go nie dławi.
 - Gra na pełnym ekranie: dymek bez kadru, od razu.
 - Dźwięk zapisu gra od razu, nie czeka na kadr.

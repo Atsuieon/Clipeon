@@ -154,6 +154,9 @@ struct Sesja {
     bufory_audio: Vec<(&'static str, WspolnyBufor)>,
     /// Urządzenia ścieżek dźwięku (w kolejności `bufory_audio`) — do ponownego użycia buforów
     urzadzenia_audio: Vec<String>,
+    /// Miks ścieżek na żywo („Wszystko razem”), gdy ścieżek jest kilka: enkoder i jego bufor
+    miks: Option<audio::Miks>,
+    bufor_miksu: Option<WspolnyBufor>,
     /// Format surowego strumienia wideo dla ffmpeg (h264 / hevc / obu)
     format_wideo: &'static str,
     /// Klucz monitora (do pamięci dróg): nazwa urządzenia, pusta = główny
@@ -243,6 +246,7 @@ struct Zachowane {
     bufor_wideo: WspolnyBufor,
     /// (nazwa ścieżki, urządzenie, bufor)
     bufory_audio: Vec<(&'static str, String, WspolnyBufor)>,
+    bufor_miksu: Option<WspolnyBufor>,
     format_wideo: &'static str,
     fps: u32,
     pulpit: bool,
@@ -671,6 +675,7 @@ impl Rdzen {
                         .zip(&s.urzadzenia_audio)
                         .map(|((n, b), u)| (*n, u.clone(), b.clone()))
                         .collect(),
+                    bufor_miksu: s.bufor_miksu.clone(),
                     format_wideo: s.format_wideo,
                     fps: s.wideo.fps,
                     pulpit: s.pulpit,
@@ -757,11 +762,23 @@ impl Rdzen {
         let (mut audio_, mut bufory_audio, mut urzadzenia_audio) = (Vec::new(), Vec::new(), Vec::new());
         // Gra osobno od reszty komputera (loopback procesu, Windows 10 2004+), inaczej jedna ścieżka
         let osobno = cfg.dzwiek_osobno && audio::dzwiek_procesu_dostepny();
-        for (wlaczone, zrodlo, urzadzenie, klucz, nazwa) in [
+        let sciezki = [
             (cfg.dzwiek_systemowy, if osobno { Zrodlo::Gra } else { Zrodlo::System }, String::new(), "system", "Gra"),
             (cfg.dzwiek_systemowy && osobno, Zrodlo::Reszta, String::new(), "reszta", "Discord i reszta"),
             (cfg.mikrofon, Zrodlo::Mikrofon, cfg.mikrofon_urzadzenie.clone(), "mikrofon", "Mikrofon"),
-        ] {
+        ];
+        // Kilka ścieżek: miks „Wszystko razem” liczy się na bieżąco, zapis klipu go tylko dokleja.
+        // Bufor miksu przechodzi na kolejną sesję razem z buforami ścieżek
+        let (miks, bufor_miksu) = if sciezki.iter().filter(|s| s.0).count() >= 2 {
+            let b = zachowane
+                .filter(|_| ciag_dalszy)
+                .and_then(|z| z.bufor_miksu.clone())
+                .unwrap_or_else(|| Bufor::nowy(cfg.bufor_sekundy + 2));
+            (Some(audio::uruchom_miks(160, b.clone())), Some(b))
+        } else {
+            (None, None)
+        };
+        for (wlaczone, zrodlo, urzadzenie, klucz, nazwa) in sciezki {
             if wlaczone {
                 let stary = zachowane
                     .filter(|_| ciag_dalszy)
@@ -772,7 +789,7 @@ impl Rdzen {
                     zrodlo,
                     urzadzenie.clone(),
                     160,
-                    b.clone(),
+                    audio::Sciezka { bufor: b.clone(), miks: miks.as_ref().map(audio::Miks::ujscie) },
                     self.cel_dzwieku.clone(),
                     self.zglaszacz_dzwieku(pokolenie, klucz),
                 ));
@@ -790,6 +807,8 @@ impl Rdzen {
             bufor_wideo,
             bufory_audio,
             urzadzenia_audio,
+            miks,
+            bufor_miksu,
             format_wideo,
             monitor,
             pulpit: cfg.pulpit(),
@@ -968,29 +987,38 @@ impl Rdzen {
                     s.bufory_audio.iter().map(|(n, b)| (*n, b.zablokuj().migawka())).collect();
                 // Kadr do dymka z tej samej chwili co koniec klipu
                 let kadr = s.wideo.statystyki.kadr.zablokuj().clone();
-                (wideo, audio, s.format_wideo, s.wideo.fps, s.pulpit, kadr)
+                // Miks na żywo: niech od razu dogoni ścieżki; jego ramki weźmiemy w wątku zapisu
+                let miks = s.bufor_miksu.clone().filter(|_| s.miks.as_ref().is_some_and(audio::Miks::pelny));
+                if let (Some(m), Some(_)) = (&s.miks, &miks) {
+                    m.pospiesz();
+                }
+                (wideo, audio, miks, s.format_wideo, s.wideo.fps, s.pulpit, kadr)
             });
             // Alt+F10 akurat w chwili wznawiania nagrywania: zapisujemy to, co zostało w buforze
             let migawka = migawka.or_else(|| {
                 w.zachowane.as_ref().filter(|_| !w.pauza && !w.czeka_na_gre).map(|z| {
                     let wideo = z.bufor_wideo.zablokuj().migawka();
                     let audio: Vec<_> = z.bufory_audio.iter().map(|(n, _, b)| (*n, b.zablokuj().migawka())).collect();
-                    (wideo, audio, z.format_wideo, z.fps, z.pulpit, None)
+                    // Bez miksu na żywo: nie wiadomo, czy miał wszystkie ścieżki (zapis sprawdzi i tak ciągłość)
+                    (wideo, audio, None, z.format_wideo, z.fps, z.pulpit, None)
                 })
             });
             (migawka, w.cfg.folder_klipow.clone(), brak_sesji(&w, "zapisywać klipy"), nazwa_do_klipu(&w), w.cfg.podpis_w_pliku)
         };
         let powiadom = self.powiadom.clone();
-        let Some((wideo, audio, format_wideo, fps, pulpit, kadr)) = migawka else {
+        let Some((wideo, audio, miks, format_wideo, fps, pulpit, kadr)) = migawka else {
             powiadom(Zdarzenie::BladZapisu(brak_sesji));
             return;
         };
         let przedrostek = if pulpit { "Clipeon_Pulpit" } else { "Clipeon" };
-        std::thread::spawn(move || match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, gra, podpis) {
-            Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, kadr, od })),
-            Err(e) => {
-                crate::dziennik::blad(&format!("Nie udało się zapisać klipu: {e}"));
-                powiadom(Zdarzenie::BladZapisu(e));
+        std::thread::spawn(move || {
+            let miks = miks.map(|b| miks_do_konca(&b, &audio));
+            match zapis::zapisz(&folder, przedrostek, fps, format_wideo, wideo, audio, miks, gra, podpis) {
+                Ok(z) => powiadom(Zdarzenie::Zapisano(ZapisanyKlip { plik: z.plik, sekundy: z.sekundy, kadr, od })),
+                Err(e) => {
+                    crate::dziennik::blad(&format!("Nie udało się zapisać klipu: {e}"));
+                    powiadom(Zdarzenie::BladZapisu(e));
+                }
             }
         });
     }
@@ -1766,6 +1794,22 @@ impl Rdzen {
 
 /// Nazwa do metadanych klipu: gra na wierzchu, a bez gry — program na wierzchu (np. przeglądarka
 /// w trybie pulpitu). None, gdy na wierzchu jest sam pulpit.
+/// Ramki miksu na żywo do klipu: czekamy (najwyżej 0,25 s), aż enkoder miksu dojdzie do końca ścieżek
+/// z migawki — zwykle kilkadziesiąt milisekund po `Miks::pospiesz`.
+fn miks_do_konca(bufor: &WspolnyBufor, audio: &[(&'static str, Vec<crate::bufor::Pakiet>)]) -> Vec<crate::bufor::Pakiet> {
+    // Dwie ramki AAC zapasu: enkoder oddaje ramkę dopiero, gdy ma próbki za nią
+    const ZAPAS: i64 = 2 * 1024 * 10_000_000 / 48_000;
+    let koniec = audio.iter().filter_map(|(_, a)| a.last().map(|p| p.czas)).max();
+    let do_kiedy = Instant::now() + Duration::from_millis(250);
+    while let Some(k) = koniec
+        && Instant::now() < do_kiedy
+        && bufor.zablokuj().ostatni_czas().is_none_or(|t| t < k - ZAPAS)
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    bufor.zablokuj().migawka()
+}
+
 fn nazwa_do_klipu(w: &Wnetrze) -> Option<String> {
     w.gra.as_ref().or(w.program.as_ref()).map(|g| g.nazwa.clone())
 }
