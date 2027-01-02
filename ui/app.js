@@ -293,7 +293,7 @@ function odswiezPrzyciskFilmu() {
 $("film").addEventListener("click", () => invoke("przelacz_film"));
 listen("film-zapisany", () => {
   dymek("Film zapisany");
-  if (!$("widok-klipy").hidden) wczytajKlipy();
+  odswiezKlipyGdyWidac();
 });
 listen("film-zmniejszony", () => {
   dymek("Film zmniejszony");
@@ -4419,5 +4419,19 @@ otworzKlipZDymka();
 
 listen("klip-zapisany", () => {
   dymek("Klip zapisany");
+  odswiezKlipyGdyWidac();
+});
+
+// Okno schowane albo zakryte grą na pełnym ekranie: lista klipów (i miniatura nowego klipu) czeka,
+// aż okno będzie widać — w czasie gry ffmpeg od miniatury nie zabiera procesora zapisowi klipu
+let klipyDoOdswiezenia = false;
+function odswiezKlipyGdyWidac() {
+  if ($("widok-klipy").hidden) return;
+  if (document.hidden) klipyDoOdswiezenia = true;
+  else wczytajKlipy();
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden || !klipyDoOdswiezenia) return;
+  klipyDoOdswiezenia = false;
   if (!$("widok-klipy").hidden) wczytajKlipy();
 });

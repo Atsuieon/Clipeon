@@ -142,6 +142,23 @@ pub fn komenda_nagrywania() -> Command {
     komenda_z_flagami(ABOVE_NORMAL_PRIORITY_CLASS)
 }
 
+/// Polecenie ffmpeg do zapisu klipu (miks, składanie pliku, kadr do dymka): priorytet powyżej normalnego,
+/// bo użytkownik czeka na dymek, a gra zajmuje procesor. Uruchamiać przez `uruchom_pilnie`.
+pub fn komenda_pilna() -> Command {
+    komenda_z_flagami(ABOVE_NORMAL_PRIORITY_CLASS)
+}
+
+/// Uruchamia ffmpeg zapisu bez dławienia przez Windows 11 (ffmpeg bez okna w czasie gry dostawał
+/// EcoQoS i zapis klipu trwał dłużej niż przy testach na pulpicie).
+pub fn uruchom_pilnie(cmd: &mut Command) -> std::io::Result<Child> {
+    let proces = cmd.spawn()?;
+    {
+        use std::os::windows::io::AsRawHandle;
+        bez_dlawienia(windows::Win32::Foundation::HANDLE(proces.as_raw_handle()));
+    }
+    Ok(proces)
+}
+
 fn komenda_z_flagami(flagi: u32) -> Command {
     let mut cmd = Command::new(sciezka());
     cmd.creation_flags(CREATE_NO_WINDOW | flagi);

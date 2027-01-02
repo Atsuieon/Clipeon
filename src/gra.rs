@@ -8,7 +8,8 @@ use windows::Win32::Storage::FileSystem::{GetFileVersionInfoSizeW, GetFileVersio
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetForegroundWindow, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY,
+    EnumWindows, GetClassNameW, GetForegroundWindow, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId, IsIconic,
+    IsWindowVisible, MONITORINFOF_PRIMARY,
 };
 use windows::core::BOOL;
 use windows::core::PCWSTR;
@@ -314,6 +315,48 @@ pub fn na_wierzchu(monitor: &str) -> Option<Gra> {
         return None;
     }
     program_z_okna(okno)
+}
+
+/// Czy coś gra teraz na pełnym ekranie (wyłączny pełny ekran albo okno bez ramki na cały monitor).
+/// Wtedy dymek „Klip zapisany” idzie bez kadru: kadr gry nad tą samą grą nic nie daje, a wyciąganie
+/// go z pliku opóźniało dymek i dźwięk.
+pub fn pelny_ekran() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    unsafe {
+        if SHQueryUserNotificationState().is_ok_and(|s| s == QUNS_RUNNING_D3D_FULL_SCREEN || s == QUNS_PRESENTATION_MODE) {
+            return true;
+        }
+        let okno = GetForegroundWindow();
+        if okno.is_invalid() || !IsWindowVisible(okno).as_bool() || IsIconic(okno).as_bool() {
+            return false;
+        }
+        // Pulpit i pasek zadań też zajmują cały ekran
+        let mut klasa = [0u16; 64];
+        let n = GetClassNameW(okno, &mut klasa).max(0) as usize;
+        if matches!(String::from_utf16_lossy(&klasa[..n]).as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd") {
+            return false;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(okno, Some(&mut pid));
+        if pid == std::process::id() {
+            return false;
+        }
+        let mut prostokat = windows::Win32::Foundation::RECT::default();
+        if GetWindowRect(okno, &mut prostokat).is_err() {
+            return false;
+        }
+        let mut info = MONITORINFOEXW::default();
+        info.monitorInfo.cbSize = std::mem::size_of::<MONITORINFOEXW>() as u32;
+        if !GetMonitorInfoW(MonitorFromWindow(okno, MONITOR_DEFAULTTONEAREST), &mut info as *mut _ as *mut _).as_bool() {
+            return false;
+        }
+        zakrywa(&prostokat, &info.monitorInfo.rcMonitor)
+    }
+}
+
+/// Czy okno zakrywa cały monitor.
+fn zakrywa(okno: &windows::Win32::Foundation::RECT, monitor: &windows::Win32::Foundation::RECT) -> bool {
+    okno.left <= monitor.left && okno.top <= monitor.top && okno.right >= monitor.right && okno.bottom >= monitor.bottom
 }
 
 /// Pilnuje, czy na nagrywanym ekranie jest gra (ustawienie „Nagrywaj tylko grę”). Wołane przy każdej
@@ -653,6 +696,18 @@ fn na_monitorze(okno: HWND, monitor: &str) -> bool {
 #[cfg(test)]
 mod testy {
     use super::{POMIJANE, glowny, ikona_png, ikona_rgba, mozliwa_gra, ten_sam};
+
+    #[test]
+    fn okno_na_caly_monitor_to_pelny_ekran() {
+        use windows::Win32::Foundation::RECT;
+        let monitor = RECT { left: 1920, top: 0, right: 3840, bottom: 1080 };
+        assert!(super::zakrywa(&monitor, &monitor));
+        // Okno bez ramki bywa o piksel większe niż monitor
+        assert!(super::zakrywa(&RECT { left: 1919, top: -1, right: 3841, bottom: 1081 }, &monitor));
+        // Zmaksymalizowane okno zostawia pasek zadań, zwykłe okno jest mniejsze
+        assert!(!super::zakrywa(&RECT { left: 1920, top: 0, right: 3840, bottom: 1040 }, &monitor));
+        assert!(!super::zakrywa(&RECT { left: 0, top: 0, right: 1920, bottom: 1080 }, &monitor));
+    }
 
     #[test]
     fn ikona_z_pliku_exe_ma_przezroczyste_tlo_i_widoczny_rysunek() {

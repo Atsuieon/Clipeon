@@ -326,7 +326,7 @@ pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) 
     let koniec = std::time::Instant::now() + limit;
     let filtr = format!("scale={szer}:{wys}:force_original_aspect_ratio=increase:flags=bilinear,crop={szer}:{wys},format=bgra");
     for poczatek in [&["-skip_frame", "nokey", "-sseof", "-2"][..], &["-ss", "0"][..]] {
-        let mut cmd = crate::ffmpeg::komenda();
+        let mut cmd = crate::ffmpeg::komenda_pilna();
         cmd.args(["-hide_banner", "-nostdin"])
             .args(poczatek)
             .arg("-i")
@@ -345,7 +345,7 @@ pub fn kadr_dymka(klip: &Path, szer: i32, wys: i32, limit: std::time::Duration) 
 fn uruchom_z_limitem(mut cmd: std::process::Command, koniec: std::time::Instant) -> Option<(Vec<u8>, String)> {
     use std::io::Read;
     use std::process::Stdio;
-    let mut proces = cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().ok()?;
+    let mut proces = crate::ffmpeg::uruchom_pilnie(cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped())).ok()?;
     let (mut wyjscie, mut bledy) = (proces.stdout.take()?, proces.stderr.take()?);
     let czytaj_wyjscie = std::thread::spawn(move || {
         let mut b = Vec::new();

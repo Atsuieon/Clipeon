@@ -15,7 +15,8 @@ pub struct Zapisany {
 /// Zapisuje klip. `audio` to nazwane ścieżki dźwięku (Gra, Mikrofon).
 /// Przy dwóch klip dostaje trzy ścieżki: miks (pierwsza — odtwarzacze zwykle grają tylko ją),
 /// samą grę i sam mikrofon (do późniejszej zmiany głośności w edytorze). `podpis` = znak Clipeona
-/// w metadanych pliku (ustawienie „Podpis Clipeona w pliku”).
+/// w metadanych pliku (ustawienie „Podpis Clipeona w pliku”). `miks` = ramki miksu liczonego na żywo
+/// (mikser.rs): gdy pokrywa cały klip, idzie do pliku bez kodowania.
 #[allow(clippy::too_many_arguments)]
 pub fn zapisz(
     folder: &Path,
@@ -24,6 +25,7 @@ pub fn zapisz(
     format_wideo: &str,
     wideo: Vec<Pakiet>,
     audio: Vec<(&'static str, Vec<Pakiet>)>,
+    miks: Option<Vec<Pakiet>>,
     gra: Option<String>,
     podpis: bool,
 ) -> Result<Zapisany, String> {
@@ -49,6 +51,20 @@ pub fn zapisz(
             (!ramki.is_empty()).then_some((*n, przesuniecie, ramki))
         })
         .collect();
+    // Miks na żywo tylko wtedy, gdy pasuje do ścieżek co do ramki — inaczej miks po staremu
+    let gotowy_miks = miks.as_ref().filter(|_| sciezki.len() >= 2).and_then(|m| {
+        let ramka = dlugosc_ramki_aac(m.first()?);
+        let (przesuniecie, ramki) = dzwiek_do_obrazu(&czasy, okres, m.iter().collect(), ramka);
+        let (najwczesniej, najdluzej) = (
+            sciezki.iter().map(|(_, p, _)| *p).min()?,
+            sciezki.iter().map(|(_, _, a)| a.len()).max()?,
+        );
+        let pasuje = miks_pasuje(&czasy, okres, &ramki, przesuniecie, ramka, najwczesniej, najdluzej);
+        if !pasuje {
+            crate::dziennik::info("Miks na żywo nie pokrywa całego klipu — miksuję przy zapisie");
+        }
+        pasuje.then(|| (przesuniecie, ramki.iter().map(|p| &p.dane[..]).collect::<Vec<_>>().concat()))
+    });
     let przerwy = przerwy_w_obrazie(&czasy, okres);
     if przerwy > 0 {
         crate::dziennik::info(&format!("Klip ma {przerwy} przerw(y) w obrazie (nagrywanie się wznawiało) — dźwięk dopasowany"));
@@ -79,6 +95,14 @@ pub fn zapisz(
             // Przesunięcie dźwięku względem pierwszej klatki obrazu (synchronizacja po QPC)
             wejscia.push(crate::miks::Wejscie { plik: tmp, przesuniecie: *przesuniecie as f64 / 1e7, dane });
         }
+        let gotowy = match &gotowy_miks {
+            Some((przesuniecie, dane)) => {
+                let tmp = std::env::temp_dir().join(format!("clipeon-{}-{poczatek}-miks.aac", std::process::id()));
+                std::fs::write(&tmp, dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
+                Some(crate::miks::Wejscie { plik: tmp, przesuniecie: *przesuniecie as f64 / 1e7, dane: Vec::new() })
+            }
+            None => None,
+        };
         let sklad = Sklad {
             format_wideo,
             fps,
@@ -89,6 +113,7 @@ pub fn zapisz(
             gra: gra.as_deref(),
             podpis,
             cel: &tymczasowy,
+            gotowy_miks: gotowy.as_ref(),
         };
         // Szybko: miks kodowany równolegle i plik zapisany za jednym razem. Gdyby coś poszło nie tak
         // (np. zapora zablokowała lokalne gniazdo) — zwykły sposób, wolniejszy, ale sprawdzony.
@@ -102,6 +127,9 @@ pub fn zapisz(
     })();
     for w in &wejscia {
         let _ = std::fs::remove_file(&w.plik);
+    }
+    if gotowy_miks.is_some() {
+        let _ = std::fs::remove_file(std::env::temp_dir().join(format!("clipeon-{}-{poczatek}-miks.aac", std::process::id())));
     }
     let wynik = wynik.and_then(|etapy| {
         std::fs::rename(&tymczasowy, &plik).map_err(|e| format!("Nie udało się nadać nazwy klipowi: {e}")).map(|()| etapy)
@@ -120,15 +148,15 @@ pub fn zapisz(
 
     let rozmiar = std::fs::metadata(&plik).map(|m| m.len()).unwrap_or(0);
     let sekundy = wideo.len() as f64 / fps as f64;
+    let opis_miksu = if gotowy_miks.is_some() { "miks na żywo".to_string() } else { format!("miks {miks:.2} s") };
     crate::dziennik::info(&format!(
-        "Zapisano klip: {} ({:.1} s, {:.1} MB, ścieżek dźwięku: {}) w {:.2} s (przygotowanie {:.2} s, miks {:.2} s, składanie {:.2} s)",
+        "Zapisano klip: {} ({:.1} s, {:.1} MB, ścieżek dźwięku: {}) w {:.2} s (przygotowanie {:.2} s, {opis_miksu}, składanie {:.2} s)",
         plik.display(),
         sekundy,
         rozmiar as f64 / 1e6,
         sciezki.len(),
         start.elapsed().as_secs_f64(),
         przygotowanie,
-        miks,
         skladanie - miks
     ));
     Ok(Zapisany { plik, sekundy })
@@ -136,6 +164,19 @@ pub fn zapisz(
 
 /// Najdłuższe czekanie na szybki miks dźwięku (zwykle ok. 0,2 s).
 const LIMIT_MIKSU: std::time::Duration = std::time::Duration::from_millis(1200);
+
+/// Stary miks (kawałki w osobnych procesach) z prawdziwym limitem czasu. Do 1.6.5 limit sprawdzała
+/// dopiero pętla czekająca na procesy, a co czwarty zapis stawał na 5 s jeszcze przy ich uruchamianiu —
+/// teraz po `LIMIT_MIKSU` idziemy dalej (miks filtrem przy składaniu), a spóźniony wątek sprząta po sobie.
+fn zakoduj_z_limitem(wejscia: &[crate::miks::Wejscie], ramek: u64) -> Result<Vec<u8>, String> {
+    let kopia = wejscia.to_vec();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = tx.send(crate::miks::zakoduj(&kopia, ramek, LIMIT_MIKSU));
+    });
+    rx.recv_timeout(LIMIT_MIKSU + std::time::Duration::from_millis(100))
+        .unwrap_or_else(|_| Err(format!("miks nie skończył się w {:.1} s", LIMIT_MIKSU.as_secs_f64())))
+}
 
 /// Wszystko, czego ffmpeg potrzebuje do złożenia pliku klipu.
 struct Sklad<'a> {
@@ -148,15 +189,18 @@ struct Sklad<'a> {
     gra: Option<&'a str>,
     podpis: bool,
     cel: &'a Path,
+    /// Miks policzony na żywo (plik ADTS i przesunięcie): doklejany bez kodowania
+    gotowy_miks: Option<&'a crate::miks::Wejscie>,
 }
 
 impl Sklad<'_> {
-    /// Składa plik. Szybko: miks zakodowany wcześniej kawałkami naraz (`miks.rs`, gotowy plik ADTS)
+    /// Składa plik. Miks na żywo (`gotowy_miks`) idzie do pliku jak jest. Bez niego szybko: miks
+    /// zakodowany wcześniej kawałkami naraz (`miks.rs`, gotowy plik ADTS)
     /// i spis treści MP4 od razu na początku pliku (`-moov_size`) — bez przepisywania całego pliku
     /// drugi raz, jak robi `+faststart`. Gdy miks nie wyjdzie w `LIMIT_MIKSU`, filtr amix w tym samym
     /// ffmpeg (wolniej, ale bez czekania na zawieszony proces). Zwraca czas kodowania miksu.
     fn zloz(&self, szybko: bool) -> Result<f64, String> {
-        let mut cmd = crate::ffmpeg::komenda();
+        let mut cmd = crate::ffmpeg::komenda_pilna();
         cmd.args(["-hide_banner", "-loglevel", "error", "-n"])
             .args(["-fflags", "+genpts", "-f", self.format_wideo, "-framerate", &self.fps.to_string(), "-i", "-"]);
         for w in self.wejscia {
@@ -164,8 +208,17 @@ impl Sklad<'_> {
         }
         let ramek_miksu = self.ramek_dzwieku.iter().copied().max().unwrap_or(0);
         let poczatek_miksu = Instant::now();
+        // Miks na żywo: tylko dokładamy gotowy plik (bez kodowania, bez dodatkowych procesów)
+        let na_zywo = match (self.wejscia, self.gotowy_miks) {
+            ([_, _, ..], Some(g)) => {
+                cmd.args(["-itsoffset", &format!("{:.6}", g.przesuniecie), "-f", "aac", "-i"]).arg(&g.plik);
+                true
+            }
+            _ => false,
+        };
         let miks = match self.wejscia {
-            [pierwsza, _, ..] if szybko => match crate::miks::zakoduj(self.wejscia, ramek_miksu, LIMIT_MIKSU) {
+            _ if na_zywo => None,
+            [pierwsza, _, ..] if szybko => match zakoduj_z_limitem(self.wejscia, ramek_miksu) {
                 Ok(dane) => {
                     let plik = pierwsza.plik.with_extension("miks.aac");
                     std::fs::write(&plik, dane).map_err(|e| format!("Nie mogę zapisać pliku tymczasowego: {e}"))?;
@@ -182,12 +235,13 @@ impl Sklad<'_> {
         };
         let czas_miksu = poczatek_miksu.elapsed().as_secs_f64();
         cmd.args(["-map", "0:v", "-c:v", "copy"]);
-        mapuj_dzwiek(&mut cmd, self.nazwy, miks.as_ref().map(|_| self.wejscia.len() + 1));
+        let jest_miks = miks.is_some() || na_zywo;
+        mapuj_dzwiek(&mut cmd, self.nazwy, jest_miks.then_some(self.wejscia.len() + 1));
         // Nazwa gry zostaje w metadanych pliku (biblioteka pokazuje ją przy klipie)
         cmd.args(crate::ffmpeg::tytul(self.gra));
         cmd.args(crate::ffmpeg::podpis(self.podpis));
         if szybko {
-            let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + miks.as_ref().map_or(0, |_| ramek_miksu);
+            let pakietow = self.wideo.len() as u64 + self.ramek_dzwieku.iter().sum::<u64>() + if jest_miks { ramek_miksu } else { 0 };
             cmd.args(["-moov_size", &zapas_spisu(pakietow).to_string()]);
         } else {
             cmd.args(["-movflags", "+faststart"]);
@@ -201,7 +255,7 @@ impl Sklad<'_> {
     }
 
     fn uruchom(&self, mut cmd: std::process::Command) -> Result<(), String> {
-        let mut ffmpeg = cmd.spawn().map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
+        let mut ffmpeg = crate::ffmpeg::uruchom_pilnie(&mut cmd).map_err(|e| crate::ffmpeg::blad_uruchomienia(&e))?;
         let mut wejscie = ffmpeg.stdin.take().ok_or("brak wejścia ffmpeg")?;
         let wyslano = self.wideo.iter().try_for_each(|p| wejscie.write_all(&p.dane));
         drop(wejscie);
@@ -270,6 +324,38 @@ fn dzwiek_do_obrazu<'a>(czasy: &[i64], okres: i64, audio: Vec<&'a Pakiet>, ramka
         pozycja += ramka;
     }
     (przesuniecie, wynik)
+}
+
+/// Tyle ramek miks na żywo może być krótszy od najdłuższej ścieżki (koniec klipu: enkoder miksu jest
+/// o kilka ramek za ścieżkami) — ok. 0,25 s.
+const MIKS_KROTSZY_NAJWYZEJ: usize = 12;
+
+/// Czy miks na żywo (`ramki` z `dzwiek_do_obrazu`, przesunięcie `przesuniecie`) nadaje się do klipu:
+/// zaczyna się razem z najwcześniejszą ścieżką (co do ramki), jest prawie tak długi jak najdłuższa
+/// i nie ma dziur — w pliku ramki lecą jedna po drugiej, więc dziura przesunęłaby dalszy dźwięk.
+fn miks_pasuje(
+    czasy: &[i64],
+    okres: i64,
+    ramki: &[&Pakiet],
+    przesuniecie: i64,
+    ramka: i64,
+    najwczesniej: i64,
+    najdluzej: usize,
+) -> bool {
+    if ramki.is_empty() || (przesuniecie - najwczesniej).abs() > ramka || ramki.len() + MIKS_KROTSZY_NAJWYZEJ < najdluzej {
+        return false;
+    }
+    // Pozycja każdej ramki w pliku (przesunięcie + i ramek) ma się zgadzać z jej czasem w obrazie
+    let odc = odcinki(czasy, okres);
+    let mut o = 0;
+    ramki.iter().enumerate().all(|(i, p)| {
+        while o + 1 < odc.len() && p.czas >= odc[o].1 {
+            o += 1;
+        }
+        let (od, _, nr) = odc[o];
+        let cel = nr * okres + (p.czas - od);
+        (cel - (przesuniecie + i as i64 * ramka)).abs() <= ramka / 2
+    })
 }
 
 /// Ścieżki dźwięku pliku wynikowego. Wejścia ffmpeg nr 1.. to kolejne ścieżki z `nazwy` (0 = obraz).
@@ -367,7 +453,7 @@ pub fn nowa_nazwa(folder: &Path, przedrostek: &str, znacznik: &str) -> PathBuf {
 
 #[cfg(test)]
 mod testy {
-    use super::{Pakiet, dlugosc_ramki_aac, dzwiek_do_obrazu, mapuj_dzwiek, miesiac, przerwy_w_obrazie, tytul_miksu, zapas_spisu};
+    use super::{Pakiet, dlugosc_ramki_aac, dzwiek_do_obrazu, mapuj_dzwiek, miesiac, miks_pasuje, przerwy_w_obrazie, tytul_miksu, zapas_spisu};
 
     fn argumenty(nazwy: &[&str]) -> String {
         argumenty_z_miksem(nazwy, None)
@@ -459,6 +545,31 @@ mod testy {
         // Pierwsza ramka po przerwie ląduje w pliku przy 30. klatce
         let k = ramki.iter().position(|p| p.czas >= po).unwrap() as i64;
         assert!((k * ramka - 30 * okres).abs() <= ramka);
+    }
+
+    #[test]
+    fn miks_na_zywo_tylko_gdy_pokrywa_caly_klip() {
+        // 2 s obrazu 30 kl./s, ramki AAC po 1024 próbki przy 48 kHz
+        let okres = 10_000_000 / 30;
+        let czasy: Vec<i64> = (0..60).map(|i| 1_000_000 + i * okres).collect();
+        let ramka = 1024 * 10_000_000 / 48_000;
+        let ramki_od = |start: i64, ile: i64| -> Vec<Pakiet> { (0..ile).map(|k| pakiet(start + k * ramka)).collect() };
+        let sprawdz = |m: &[Pakiet], najwczesniej: i64, najdluzej: usize| {
+            let (przesuniecie, r) = dzwiek_do_obrazu(&czasy, okres, m.iter().collect(), ramka);
+            miks_pasuje(&czasy, okres, &r, przesuniecie, ramka, najwczesniej, najdluzej)
+        };
+        let caly = ramki_od(1_000_000, 90);
+        assert!(sprawdz(&caly, 0, 90));
+        // Kilka ramek krócej na końcu: dalej dobrze
+        assert!(sprawdz(&caly[..85], 0, 90));
+        // Zaczyna się sekundę za ścieżkami albo jest o sekundę krótszy: nie
+        assert!(!sprawdz(&ramki_od(11_000_000, 43), 0, 90));
+        assert!(!sprawdz(&caly[..45], 0, 90));
+        // Dziura w środku (miks ruszył od nowa): nie
+        let mut z_dziura = ramki_od(1_000_000, 40);
+        z_dziura.extend(ramki_od(1_000_000 + 45 * ramka, 45));
+        assert!(!sprawdz(&z_dziura, 0, 85));
+        assert!(!sprawdz(&[], 0, 1));
     }
 
     #[test]

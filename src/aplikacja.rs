@@ -370,7 +370,8 @@ fn pokaz_dymek_z_klikiem(app: &AppHandle, tytul: &str, opis: &str, znak: crate::
 }
 
 /// Najdłużej, ile dymek po zapisie czeka na kadr z pliku; potem pokazuje się bez niego.
-const CZEKANIE_NA_KADR: std::time::Duration = std::time::Duration::from_millis(2500);
+/// Zwykle kadr jest po ok. 0,2 s; dźwięk zapisu klipu gra od razu, nie czeka na kadr.
+const CZEKANIE_NA_KADR: std::time::Duration = std::time::Duration::from_millis(1000);
 
 /// Co pokazuje dymek po zapisie.
 enum Dymek {
@@ -393,20 +394,33 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
     let (plik, tytul, zapas, app) = (plik.to_path_buf(), t(tytul), t(zapas), app.clone());
     std::thread::spawn(move || {
         let (szer, wys) = crate::powiadomienie::rozmiar_kadru(miejsce.skala);
-        let z_pamieci = match &dymek {
-            Dymek::Klip(k) => k.kadr.as_ref().and_then(|mini| {
-                let mut piksele = Vec::new();
-                crate::rysunek_dymka::zmniejsz(mini, crate::rysunek_dymka::MINIATURA, (szer as u32, wys as u32), &mut piksele);
-                (!piksele.is_empty()).then(|| (crate::rysunek_dymka::piksele(&piksele), k.sekundy))
-            }),
-            Dymek::Film { .. } => None,
+        // Klip jest już na dysku: dźwięk od razu, bez czekania na kadr
+        let klip = matches!(dymek, Dymek::Klip(_));
+        if klip {
+            zagraj();
+        }
+        // Gra na pełnym ekranie: kadru i tak nie widać, dymek idzie od razu bez niego
+        let bez_kadru = klip && crate::gra::pelny_ekran();
+        let kadr = match &dymek {
+            _ if bez_kadru => None,
+            Dymek::Klip(k) => k
+                .kadr
+                .as_ref()
+                .and_then(|mini| {
+                    let mut piksele = Vec::new();
+                    crate::rysunek_dymka::zmniejsz(mini, crate::rysunek_dymka::MINIATURA, (szer as u32, wys as u32), &mut piksele);
+                    (!piksele.is_empty()).then(|| (crate::rysunek_dymka::piksele(&piksele), k.sekundy))
+                })
+                .or_else(|| klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR)),
+            Dymek::Film { .. } => klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR),
         };
-        let kadr = z_pamieci.or_else(|| klipy::kadr_dymka(&plik, szer, wys, CZEKANIE_NA_KADR));
-        // Dźwięk razem z dymkiem (także gdy dymek okaże się nieaktualny — plik i tak jest zapisany)
-        zagraj();
-        let od = match &dymek {
-            Dymek::Klip(k) => Some(k.od),
-            Dymek::Film { .. } => None,
+        // Dźwięk filmu razem z dymkiem (także gdy dymek okaże się nieaktualny — plik i tak jest zapisany)
+        if !klip {
+            zagraj();
+        }
+        let (od, sekundy_klipu) = match &dymek {
+            Dymek::Klip(k) => (Some(k.od), k.sekundy),
+            Dymek::Film { .. } => (None, 0.0),
         };
         let film = match dymek {
             Dymek::Film { sekundy, czesci } => Some((sekundy, czesci)),
@@ -424,10 +438,16 @@ fn pokaz_dymek_klipu(app: &AppHandle, plik: &std::path::Path, tytul: &str, zapas
         // Czas do pokazania dymka (pokaz() wraca dopiero, gdy dymek zniknie — do 1.6.1 dziennik doliczał
         // te ok. 2,5 s wyświetlania i „Dymek klipu 3 s po skrócie” znaczył naprawdę ok. 0,6 s)
         if let Some(od) = od {
-            crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie", od.elapsed().as_secs_f64()));
+            let opis = if bez_kadru { " (pełny ekran, bez kadru)" } else { "" };
+            crate::dziennik::info(&format!("Dymek klipu {:.2} s po skrócie{opis}", od.elapsed().as_secs_f64()));
         }
         let Some((piksele, sekundy)) = kadr else {
-            return crate::powiadomienie::pokaz(miejsce, &tytul, &zapas, crate::powiadomienie::Znak::Ok, false, Some(klik), None);
+            // Bez kadru: przy klipie sama długość (znana bez czytania pliku), przy filmie opis zapasowy
+            let opis = match od {
+                Some(_) if sekundy_klipu > 0.0 => crate::powiadomienie::czas(sekundy_klipu),
+                _ => zapas,
+            };
+            return crate::powiadomienie::pokaz(miejsce, &tytul, &opis, crate::powiadomienie::Znak::Ok, false, Some(klik), None);
         };
         // Obok tytułu sama długość (filmu — całości, bo plik to tylko pierwsza część)
         let dlugosc = crate::powiadomienie::czas(film.map_or(sekundy, |(s, _)| s));
@@ -1110,6 +1130,8 @@ pub fn uruchom() {
                         "zamknij" => {
                             let (r, app) = (rdzen.inner().clone(), app.clone());
                             std::thread::spawn(move || {
+                                // Bez tego wpisu nie dało się odróżnić zamknięcia z menu od awarii
+                                crate::dziennik::info("Zamykanie Clipeona (menu „Zamknij”)");
                                 r.zakoncz();
                                 app.exit(0);
                             });

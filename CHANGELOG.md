@@ -1,5 +1,16 @@
 # Zmiany
 
+## 1.6.6
+
+- Zapis klipu bez 5-sekundowych przestojów: ścieżka „Wszystko razem” miksuje się w trakcie nagrywania, zapis tylko składa plik.
+- Szybszy zapis klipu w czasie gry: ffmpeg zapisu ma wyższy priorytet i Windows go nie dławi.
+- Gra na pełnym ekranie: dymek bez kadru, od razu.
+- Dźwięk zapisu gra od razu, nie czeka na kadr.
+- Lista klipów odświeża się dopiero, gdy okno widać.
+- Szybszy start: bez sprawdzania enkoderów NVIDIA i Intel, gdy takiej karty nie ma.
+- Dziennik: statystyki i mikrofon co 10 min (od razu, gdy coś jest nie tak).
+- Dziennik: wpis przy zamknięciu z menu.
+
 ## 1.6.5
 
 - Nowy dymek: u góry na środku, jeden rząd, kadr z klipu i długość.

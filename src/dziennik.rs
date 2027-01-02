@@ -41,6 +41,34 @@ pub fn zapisz(poziom: &str, tekst: &str) {
     }
 }
 
+/// Wpisy okresowe (statystyki nagrywania, mikrofon — co minutę) trafiają do dziennika co
+/// `CO_ILE_WPISOW` razy, gdy wszystko jest w porządku, a od razu, gdy coś jest nie tak. Do 1.6.5 szły
+/// co minutę zawsze: ok. 0,6 KB na minutę wypychało z dziennika wszystko inne po ok. 30 h.
+pub struct Rzadziej {
+    /// Ile wpisów pominięto od ostatniego zapisanego (None = jeszcze żadnego)
+    pominiete: Option<u32>,
+}
+
+pub const CO_ILE_WPISOW: u32 = 10;
+
+impl Rzadziej {
+    pub const fn nowe() -> Self {
+        Rzadziej { pominiete: None }
+    }
+
+    /// Czy ten wpis zapisać: pierwszy, nietypowy albo co `CO_ILE_WPISOW`.
+    pub fn wpisac(&mut self, nietypowy: bool) -> bool {
+        let wpisac = nietypowy || self.pominiete.is_none_or(|n| n + 1 >= CO_ILE_WPISOW);
+        self.pominiete = if wpisac { Some(0) } else { self.pominiete.map(|n| n + 1) };
+        wpisac
+    }
+
+    /// Nowa sesja: jej pierwszy wpis idzie od razu.
+    pub fn od_nowa(&mut self) {
+        self.pominiete = None;
+    }
+}
+
 pub fn info(tekst: &str) {
     zapisz("INFO", tekst);
 }
@@ -67,4 +95,25 @@ pub fn przechwytuj_awarie() {
             crate::odzyskiwanie::po_awarii_glownego_watku();
         }
     }));
+}
+
+#[cfg(test)]
+mod testy {
+    use super::*;
+
+    #[test]
+    fn wpisy_okresowe_co_dziesiaty_a_nietypowe_od_razu() {
+        let mut r = Rzadziej::nowe();
+        let wpisane: Vec<bool> = (0..21).map(|_| r.wpisac(false)).collect();
+        let numery: Vec<usize> = wpisane.iter().enumerate().filter(|(_, w)| **w).map(|(i, _)| i).collect();
+        assert_eq!(numery, [0, 10, 20]);
+        // Nietypowy wpis idzie od razu i liczy się od niego od nowa
+        assert!(!r.wpisac(false));
+        assert!(r.wpisac(true));
+        assert!((0..9).all(|_| !r.wpisac(false)));
+        assert!(r.wpisac(false));
+        // Nowa sesja: pierwszy wpis od razu
+        r.od_nowa();
+        assert!(r.wpisac(false));
+    }
 }
