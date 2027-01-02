@@ -446,8 +446,18 @@ pub fn posortuj(kolejnosc: &[Producent]) -> Vec<&'static Enkoder> {
 
 /// Kandydaci w kolejności: najpierw karta z największą pamięcią (przy kilku kartach — np. grafika
 /// w procesorze i osobna karta — kodujemy na mocniejszej), potem pozostałe, procesor na końcu.
+/// Bez enkoderów kart, których w komputerze nie ma: FFmpeg 8.1.4 zgłasza ich brak jako „Invalid
+/// argument”, więc do 1.6.5 każdy start sprawdzał od nowa NVENC i Quick Sync na komputerze z samą kartą
+/// AMD (12 uruchomień ffmpeg, ok. 2 s i 6 wpisów w dzienniku).
 fn kandydaci_wg_kart() -> Vec<&'static Enkoder> {
-    posortuj(&crate::karty::kolejnosc_producentow())
+    let obecni: Vec<Producent> = crate::karty::karty().iter().map(|k| k.producent).collect();
+    posortuj(&crate::karty::kolejnosc_producentow()).into_iter().filter(|e| jest_karta(e.nazwa, &obecni)).collect()
+}
+
+/// Czy w komputerze jest karta dla tego enkodera (enkodery procesora i Media Foundation: zawsze).
+/// Pusta lista kart = nie udało się ich wykryć — wtedy sprawdzamy wszystko, jak dawniej.
+fn jest_karta(nazwa: &str, obecni: &[Producent]) -> bool {
+    obecni.is_empty() || producent(nazwa).is_none_or(|p| obecni.contains(&p))
 }
 
 /// Najlepszy działający enkoder danej rodziny przy danej próbie (dalszych nie sprawdzamy).
@@ -648,6 +658,20 @@ pub fn raport() -> Vec<String> {
 #[cfg(test)]
 mod testy {
     use super::*;
+
+    #[test]
+    fn bez_karty_producenta_jego_enkoderow_nie_sprawdzamy() {
+        let amd = [Producent::Amd];
+        assert!(jest_karta("h264_amf", &amd));
+        assert!(!jest_karta("h264_nvenc", &amd));
+        assert!(!jest_karta("av1_qsv", &amd));
+        // Procesor i Media Foundation są zawsze
+        assert!(jest_karta("libopenh264", &amd));
+        assert!(jest_karta("h264_mf_sprzet", &amd));
+        // Nie wiadomo, jakie są karty: sprawdzamy wszystko
+        assert!(jest_karta("h264_nvenc", &[]));
+        assert!(jest_karta("h264_qsv", &[Producent::Nvidia, Producent::Intel]));
+    }
 
     #[test]
     fn kolejnosc_producentow_ustala_kolejnosc_kandydatow() {

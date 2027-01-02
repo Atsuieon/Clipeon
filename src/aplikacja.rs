@@ -1130,6 +1130,8 @@ pub fn uruchom() {
                         "zamknij" => {
                             let (r, app) = (rdzen.inner().clone(), app.clone());
                             std::thread::spawn(move || {
+                                // Bez tego wpisu nie dało się odróżnić zamknięcia z menu od awarii
+                                crate::dziennik::info("Zamykanie Clipeona (menu „Zamknij”)");
                                 r.zakoncz();
                                 app.exit(0);
                             });

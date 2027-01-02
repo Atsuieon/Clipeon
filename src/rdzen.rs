@@ -1306,6 +1306,7 @@ impl Rdzen {
             let mut obieg: u64 = 0;
             let mut pomiar = crate::pomiar::Licznik::default();
             let mut poprzednie_statystyki: Option<[u64; 6]> = None;
+            let mut wpisy_statystyk = crate::dziennik::Rzadziej::nowe();
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 obieg += 1;
@@ -1396,7 +1397,7 @@ impl Rdzen {
                 }
 
                 if obieg.is_multiple_of(60) {
-                    r.zapisz_statystyki(&mut pomiar, &mut poprzednie_statystyki);
+                    r.zapisz_statystyki(&mut pomiar, &mut poprzednie_statystyki, &mut wpisy_statystyk);
                 }
             }
         });
@@ -1632,15 +1633,20 @@ impl Rdzen {
         }
     }
 
-    /// Co minutę do dziennika: ile klatek zakodowano, ile powtórzono / pominięto / spóźniło się
-    /// i ile procesora zużywa Clipeon z procesami ffmpeg.
-    fn zapisz_statystyki(&self, pomiar: &mut crate::pomiar::Licznik, poprzednie: &mut Option<[u64; 6]>) {
+    /// Co minutę: ile klatek zakodowano, ile powtórzono / pominięto / spóźniło się i ile procesora
+    /// zużywa Clipeon z procesami ffmpeg. Do dziennika co 10 minut, a od razu, gdy coś jest nie tak.
+    fn zapisz_statystyki(
+        &self,
+        pomiar: &mut crate::pomiar::Licznik,
+        poprzednie: &mut Option<[u64; 6]>,
+        wpisy: &mut crate::dziennik::Rzadziej,
+    ) {
         let cpu = pomiar.pomiar();
-        let (teraz, droga) = {
+        let (teraz, droga, fps) = {
             let w = self.zamek();
             match &w.sesja {
-                Some(s) => (Some(s.wideo.statystyki.odczyt()), s.wideo.droga.nazwa()),
-                None => (None, "-"),
+                Some(s) => (Some(s.wideo.statystyki.odczyt()), s.wideo.droga.nazwa(), s.wideo.fps),
+                None => (None, "-", 0),
             }
         };
         let Some(teraz) = teraz else {
@@ -1648,9 +1654,17 @@ impl Rdzen {
             return;
         };
         // Nowa sesja ma liczniki od zera — wtedy różnicę policzymy dopiero za minutę
-        let Some(p) = poprzednie.replace(teraz).filter(|p| p.iter().zip(&teraz).all(|(a, b)| b >= a)) else { return };
+        let Some(p) = poprzednie.replace(teraz).filter(|p| p.iter().zip(&teraz).all(|(a, b)| b >= a)) else {
+            wpisy.od_nowa();
+            return;
+        };
         let [przechwycone, pominiete, powtorzone, spoznione, pakiety, bajty] = std::array::from_fn(|i| teraz[i] - p[i]);
         let obraz = self.zamek().sesja.as_ref().map(|s| s.wideo.statystyki.obraz());
+        // Nietypowe: spóźnione klatki, mniej zakodowanych, niż powinno być (5% zapasu), czarny obraz
+        let nietypowe = spoznione > 0 || pakiety * 100 < u64::from(fps) * 60 * 95 || matches!(obraz, Some(wideo::Obraz::Czarny(_)));
+        if !wpisy.wpisac(nietypowe) {
+            return;
+        }
         let mut t = format!(
             "Statystyki (60 s): droga {droga}, zakodowane klatki {pakiety} ({:.1}/s, {:.1} Mb/s)",
             pakiety as f64 / 60.0,

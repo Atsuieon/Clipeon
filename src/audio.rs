@@ -682,6 +682,8 @@ struct Czujnik {
     szczyt: f32,
     pakiety: u64,
     zerowe: u64,
+    /// Wpis co 10 minut, gdy mikrofon nagrywa normalnie (od razu przy zerach albo ciszy)
+    wpisy: crate::dziennik::Rzadziej,
 }
 
 impl Czujnik {
@@ -702,6 +704,7 @@ impl Czujnik {
             szczyt: 0.0,
             pakiety: 0,
             zerowe: 0,
+            wpisy: crate::dziennik::Rzadziej::nowe(),
         }
     }
 
@@ -813,12 +816,16 @@ impl Czujnik {
         } else {
             "same zera (cisza cyfrowa)".to_string()
         };
-        crate::dziennik::info(&format!(
-            "Mikrofon ({} s): {glosnosc}, pakiety {}, w tym z samymi zerami {}",
-            minelo.as_secs(),
-            self.pakiety,
-            self.zerowe
-        ));
+        // Zera, cisza albo brak pakietów: od razu; zwykła minuta tylko co 10 minut
+        let nietypowy = self.szczyt <= 0.0 || self.pakiety == 0 || self.zerowe > 0;
+        if self.wpisy.wpisac(nietypowy) {
+            crate::dziennik::info(&format!(
+                "Mikrofon ({} s): {glosnosc}, pakiety {}, w tym z samymi zerami {}",
+                minelo.as_secs(),
+                self.pakiety,
+                self.zerowe
+            ));
+        }
         self.od_wpisu = Instant::now();
         self.szczyt = 0.0;
         self.pakiety = 0;

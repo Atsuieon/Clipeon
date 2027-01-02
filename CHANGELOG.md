@@ -6,6 +6,9 @@
 - Gra na pełnym ekranie: dymek bez kadru, od razu.
 - Dźwięk zapisu gra od razu, nie czeka na kadr.
 - Lista klipów odświeża się dopiero, gdy okno widać.
+- Szybszy start: bez sprawdzania enkoderów NVIDIA i Intel, gdy takiej karty nie ma.
+- Dziennik: statystyki i mikrofon co 10 min (od razu, gdy coś jest nie tak).
+- Dziennik: wpis przy zamknięciu z menu.
 
 ## 1.6.5
 
